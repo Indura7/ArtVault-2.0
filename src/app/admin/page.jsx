@@ -266,20 +266,37 @@ export default function AdminDashboardPage() {
   const handleCreateWorkshop = async (e) => {
     e.preventDefault();
     try {
-      const { error } = await supabase.from('workshop').insert([
-        {
-          title: newWorkshop.title,
-          description: newWorkshop.description,
-          date: newWorkshop.date,
-          price: parseFloat(newWorkshop.price || 0),
-          capacity: parseInt(newWorkshop.capacity || 0),
-          status: newWorkshop.status
-        }
-      ]);
+      const { data: createdWorkshop, error } = await supabase
+        .from('workshop')
+        .insert([
+          {
+            title: newWorkshop.title,
+            description: newWorkshop.description,
+            date: newWorkshop.date,
+            price: parseFloat(newWorkshop.price || 0),
+            capacity: parseInt(newWorkshop.capacity || 0),
+            status: newWorkshop.status
+          }
+        ])
+        .select()
+        .single();
 
       if (error) throw error;
 
-      showToast('Workshop created successfully!');
+      // 📧 Notify customers & subscribers about the new workshop
+      fetch('/api/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'workshop_approved',
+          itemTitle: newWorkshop.title,
+          price: newWorkshop.price,
+          itemLink: `${window.location.origin}/workshops/${createdWorkshop?.workshop_id || ''}`,
+          target: 'all',
+        }),
+      }).catch((err) => console.error('Workshop email failed:', err));
+
+      showToast('Workshop created & promo emails sent!');
       setIsAddWorkshopOpen(false);
       setNewWorkshop({ title: '', description: '', date: '', price: '', capacity: '', status: 'Upcoming' });
       fetchDashboardData();
@@ -305,6 +322,9 @@ export default function AdminDashboardPage() {
 
   const handleApprove = async (id, title) => {
     try {
+      // Find the artwork details (image & price) before removing it from pendingModerations
+      const approvedItem = pendingModerations.find(item => item.id === id);
+
       const { error } = await supabase
         .from('artwork')
         .update({ status: 'Approved' })
@@ -312,9 +332,23 @@ export default function AdminDashboardPage() {
 
       if (error) throw error;
 
+      // 📧 Send promotional email with image & price to customers + subscribers
+      fetch('/api/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'artwork_approved',
+          itemTitle: title,
+          imageUrl: approvedItem?.img || undefined,
+          price: approvedItem?.price ? approvedItem.price.replace('$', '') : undefined,
+          itemLink: `${window.location.origin}/artworks/${id}`,
+          target: 'all',
+        }),
+      }).catch((err) => console.error('Artwork email failed:', err));
+
       setPendingModerations(prev => prev.filter(item => item.id !== id));
       setSelectedModerationItem(null);
-      showToast(`Approved "${title}" successfully!`);
+      showToast(`Approved "${title}" & promo emails sent!`);
       fetchDashboardData();
     } catch (err) {
       console.error('Approve Error:', err);
@@ -357,13 +391,35 @@ export default function AdminDashboardPage() {
     showToast('Exported data successfully to CSV!');
   };
 
-  const handleSendBroadcast = (e) => {
+
+ const handleSendBroadcast = async (e) => {
     e.preventDefault();
     if (!broadcastText.trim()) return;
-    showToast('Broadcast message transmitted successfully!');
-    setBroadcastText('');
+
+    try {
+      const res = await fetch('/api/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'custom',
+          subject: '📢 Announcement from ArtVault',
+          message: broadcastText,
+          target: 'all',
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to send broadcast');
+
+      showToast(data.message || 'Broadcast email sent successfully!');
+      setBroadcastText('');
+    } catch (err) {
+      console.error('Broadcast Error:', err);
+      showToast(`Broadcast failed: ${err.message}`, 'error');
+    }
   };
 
+  
   const menuItems = [
     { name: 'Dashboard', icon: LayoutDashboard },
     { name: 'Manage Artist', icon: Users },
