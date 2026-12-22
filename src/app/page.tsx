@@ -302,17 +302,6 @@ export default function Home() {
          
 
           <NewsletterSignup />
-
-          {/* <button 
-            onClick={async () => {
-              const res = await fetch('/api/email', { method: 'POST' });
-              const data = await res.json();
-              alert(data.message || data.error);
-            }}
-            className="bg-purple-600 text-white p-3 rounded-lg font-bold mt-4"
-          >
-            Send Test Email 🚀
-          </button> */}
         </div>
       </section>
     </div>
