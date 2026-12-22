@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { Calendar, User, Bell, Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
+import FavoriteButton from "@/components/modules/artworks/wishlist";
+import NewsletterSignup from "@/components/modules/subscribe/subscribe";
 
 // --- MAIN HOME PAGE COMPONENT ---
 export default function Home() {
@@ -329,9 +331,9 @@ export default function Home() {
           <p className="text-xs text-purple-100 leading-relaxed mb-8 max-w-lg">
             Our intelligent notification system ensures you're always connected to the artists and events you love.
           </p>
-          <button className="px-8 py-3 bg-white text-gray-900 text-xs font-bold rounded-full hover:bg-gray-100 transition shadow-lg cursor-pointer">
-            Join the Community
-          </button>
+         
+
+          <NewsletterSignup />
         </div>
       </section>
     </div>
