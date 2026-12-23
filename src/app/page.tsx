@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { Calendar, User, Bell, Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
-import FavoriteButton from "@/components/modules/artworks/wishlist";
+import FavoriteButton from "@/components/modules/artworks/likecount";
 import NewsletterSignup from "@/components/modules/subscribe/subscribe";
 
 // --- MAIN HOME PAGE COMPONENT ---

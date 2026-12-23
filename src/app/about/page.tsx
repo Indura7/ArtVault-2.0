@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
-import { Bell } from "lucide-react";
-import { Award, Users, Heart, Sparkles, Send } from 'lucide-react';
+import { Award, Users, Heart, Sparkles, Send, Bell } from 'lucide-react';
+import NewsletterSignup from "@/components/modules/subscribe/subscribe";
 
 export default function AboutPage() {
   const teamMembers = [
@@ -207,6 +207,8 @@ export default function AboutPage() {
                 <p className="text-xs text-purple-100 leading-relaxed mb-8 max-w-lg">
                     Our intelligent notification system ensures you're always connected to the artists and events you love.
                 </p>
+
+                <NewsletterSignup />
         </div>
      </section>
 
