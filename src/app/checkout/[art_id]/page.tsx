@@ -21,17 +21,67 @@ export default function CheckoutPage({ params }: { params: Promise<{ art_id: str
   const [email, setEmail] = useState('');
   const [postalCode, setPostalCode] = useState('');
   const [city, setCity] = useState('');   
+  const [customerId, setCustomerId] = useState<number | null>(null);
   
   useEffect(() => {
     async function checkAuth() {
-      
       const { data: { session } } = await supabase.auth.getSession();
-      
+
       if (!session) {
         router.push('/auth/login');
+        return;
+      }
+
+      // Fetch customer_id + name from the `customer` table
+      const { data: customerData, error } = await supabase
+        .from('customer')
+        .select('customer_id, first_name, last_name')
+        .eq('email', session.user.email)
+        .single();
+
+      if (customerData) {
+        setCustomerId(customerData.customer_id);
+
+        // Combine first & last name and auto-fill the Full Name field
+        const fullName = `${customerData.first_name || ''} ${customerData.last_name || ''}`.trim();
+        if (fullName) setBuyerName(fullName);
+
+        // Auto-fill the E-mail field too
+        if (session.user.email) setEmail(session.user.email);
+      } else {
+        console.error('Customer profile not found:', error);
       }
     }
-    
+
+    checkAuth();
+  }, [router]);
+  
+
+  useEffect(() => {
+    async function checkAuth() {
+      const { data: { session } } = await supabase.auth.getSession();
+
+      if (!session) {
+        router.push('/auth/login');
+        return;
+      }
+
+      // Fetch the matching customer_id from the `customer` table
+      const { data: customerData, error } = await supabase
+        .from('customer')
+        .select('customer_id')
+        .eq('email', session.user.email)
+        .single();
+
+      if (customerData) {
+        setCustomerId(customerData.customer_id);
+        // Optional: auto-fill the email input for convenience!
+        if (!email && session.user.email) setEmail(session.user.email);
+      } else {
+        console.error('Customer profile not found:', error);
+      }
+    }
+
     checkAuth();
   }, [router]);
 
@@ -53,10 +103,14 @@ export default function CheckoutPage({ params }: { params: Promise<{ art_id: str
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
+    if (!customerId) {
+      alert('Could not identify your customer account. Please log in again.');
+      return;
+    }    
     const orderData = {
       art_id: artwork.art_id,
-      customer_id:1,
+      customer_id: customerId,
       buyer_name: buyerName,
       address: address,
       phone: phone,
@@ -93,8 +147,8 @@ export default function CheckoutPage({ params }: { params: Promise<{ art_id: str
         sandbox: true,
         merchant_id: "1237631",
         return_url: "http://localhost:3000/artworks/${artwork.art_id}", 
-        cancel_url: `http://localhost:3000/checkout/${artwork.art_id}`, 
-        notify_url: "https://plenty-pruning-dislike.ngrok-free.dev/api/payhere-notify", 
+        cancel_url: "http://localhost:3000/checkout/${artwork.art_id}", 
+        notify_url: "https://plenty-pruning-dislike.ngrok-free.dev/api/payhere-notify",  //update this with ngrok rempory public url
         order_id: data[0].order_id, 
         items: artwork.title,
         amount: artwork.price.toString(), 

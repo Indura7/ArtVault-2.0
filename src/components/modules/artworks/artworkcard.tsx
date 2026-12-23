@@ -62,13 +62,15 @@ export default function ArtworkCard({ artwork }: ArtworkProps) {
             </span>
           )}
         </div>
+      
 
-        <div className="flex items-center gap-1 text-sm text-gray-600">
-          <User size={16} className="text-gray-500" />
-          <span>
-            {artwork.artist?.first_name} {artwork.artist?.last_name}
-          </span>
-        </div>
+      {/* 3. Footer Price & Navigation */}
+      <div className="flex items-center gap-1 text-sm text-gray-600">
+        <User size={16} className="text-gray-500" />
+        <span>
+          {artwork.artist?.first_name} {artwork.artist?.last_name}
+        </span>
+      </div>
 
         <div className="flex items-center justify-between ">
         <p className="text-sm font-medium text-blue-600">
@@ -82,7 +84,8 @@ export default function ArtworkCard({ artwork }: ArtworkProps) {
         </div>
         </div>
 
-
+       
+      
       </div>
     </div>
   );
