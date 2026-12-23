@@ -36,23 +36,23 @@ export default function NewsletterSignup() {
 
   return (
     <div className="flex flex-col items-start gap-2">
-      <form onSubmit={handleSubscribe} className="flex gap-2">
-        <input
+      <form onSubmit={handleSubscribe} className="flex gap-2 w-full max-w-md">
+        <input 
           type="email"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="ENTER YOUR EMAIL FOR UPDATES"
-          className="border rounded-full px-4 py-2 outline-none focus:ring-2 focus:ring-purple-500"
+          placeholder="Enter your email"
+          className="flex-1 min-w-0 border rounded-full px-6 py-2 outline-none focus:ring-2 focus:ring-purple-500 text-sm"
           disabled={status === "loading" || status === "success"}
         />
         <button
           type="submit"
           disabled={status === "loading" || status === "success"}
-          className={`px-6 py-2 rounded-full font-bold text-white transition border border-transparent ${
+          className={`shrink-0 px-6 py-2 rounded-full font-bold text-white transition border border-transparent ${
             status === "success" 
-              ? "bg-white-500" 
-              : "bg-purple-600 hover:bg-purple-700 disabled:bg-purple-400"
+              ? "bg-green-500" 
+              : "bg-purple-400 hover:bg-purple-300 disabled:bg-purple-400"
           }`}
         >
           {status === "loading" ? "WAIT..." : status === "success" ? "DONE!" : "SUBSCRIBE"}

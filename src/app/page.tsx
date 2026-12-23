@@ -329,7 +329,7 @@ export default function Home() {
           </div>
           <h2 className="text-3xl font-serif font-bold mb-3">Stay Informed & Inspired</h2>
           <p className="text-xs text-purple-100 leading-relaxed mb-8 max-w-lg">
-            Our intelligent notification system ensures you're always connected to the artists and events you love.
+            Our intelligent notification system ensures that you're always connected to the artists and events you love.
           </p>
          
 

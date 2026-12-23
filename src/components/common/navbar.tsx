@@ -130,17 +130,17 @@ useEffect(() => {
         {}
         <div className="flex items-center gap-3">
           {user ? (
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
               <Link 
                 href={userRole === "artist" ? "/artist-dashboard" : "/customer-dashboard"} 
-                className="text-sm font-bold uppercase border-2 border-purple-500 text-white bg-gradient-to-r from-purple-700 to-purple-300 hover:from-purple-300 hover:to-purple-700 px-6 py-2 rounded-full transition-all tracking-wider"
+                className="text-sm font-bold uppercase border-1 border-purple-400 text-white bg-gradient-to-r from-purple-200 to-purple-400 hover:from-purple-300 hover:to-purple-700 px-3 py-1 rounded-full transition-all tracking-wider"
               >
                 {userRole === "artist" ? "Artist Dashboard" : "My Profile"}
               </Link>
               
               <button 
                 onClick={handleLogout}
-                className="text-sm font-bold uppercase border-2 border-red-500 bg-gradient-to-r from-red-700 to-red-300 text-white hover:from-red-300 hover:to-red-700 px-6 py-2 rounded-full shadow-md transition-all tracking-wider"
+                className="text-sm font-bold uppercase border-1 border-red-500 bg-gradient-to-r from-red-200 to-red-400 text-white hover:from-red-300 hover:to-red-700 px-3 py-1 rounded-full shadow-md transition-all tracking-wider"
               >
                 Logout
               </button>
