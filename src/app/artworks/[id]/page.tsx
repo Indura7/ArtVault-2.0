@@ -8,7 +8,8 @@ import {MessagesSquare } from 'lucide-react';
 import ArtworkCard from "@/components/modules/artworks/artworkcard";
 import Artworkcomment from "@/components/modules/artworks/artworkcomment";
 import BuyNowButton from "@/components/modules/artworks/buynowbtn";
-import LikeCount from "@/components/modules/artworks/wishlist";
+import LikeCount from "@/components/modules/artworks/likecount";
+import FavoriteButton from "@/components/modules/customer/wishlist";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -69,13 +70,6 @@ export default async function ArtworkDetailPage({ params }: PageProps) {
        /*    width={800}
           height={1200} */
         />
-           {/* <Image
-            src={artwork.image_path} 
-            alt={artwork.title}
-            width={800}
-            height={1200}
-            className="w-full h-auto block rounded-t-lg"
-          />  */}
         </div>
 
 
@@ -118,6 +112,7 @@ export default async function ArtworkDetailPage({ params }: PageProps) {
             </h2>
 
               <BuyNowButton artwork={artwork} />
+                <FavoriteButton artworkId={Number(artwork.art_id)} />
             <p className="flex items-center gap-2 mt-2"><MessagesSquare size={16} className="shrink-0" />Message Artist regarding inquiries.</p>
             
             <p className="flex items-center gap-2 mt-0"><Truck size={16}/>Ships directly from the artist</p>

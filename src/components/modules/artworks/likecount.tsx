@@ -25,7 +25,7 @@ export default function LikeCount({ artworkId }: LikeCountProps) {
   }, [artworkId]);
 
   return (
-    <span className="inline-flex items-center gap-2 rounded-full border border-gray-200 px-3 py-1.5 text-sm text-gray-600">
+    <span className="inline-flex items-center gap-2 my-2 rounded-full border border-gray-200 px-3 py-1.5 text-sm text-gray-600">
       <Heart size={18} className="text-gray-400" />
       <span>{likeCount}</span>
     </span>
