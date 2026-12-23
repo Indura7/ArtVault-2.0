@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import Zoom from "@/components/modules/artworks/zoom";
 import Link from "next/link";
 import { Truck, MessagesSquare } from 'lucide-react';
-import FavoriteButton from "@/components/modules/customer/wishlist"; // Adjust this import path if your FavoriteButton is located elsewhere
+import FavoriteButton from "@/components/modules/customer/wishlist";
+import Buynowbtn from "@/components/modules/artworks/buynowbtn";
+
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -73,11 +75,7 @@ export default async function ArtworkDetailPage({ params }: PageProps) {
             </h2>
 
             {/* BUY NOW BUTTON */}
-            <Link href={`/checkout/${artwork.art_id}`} className="block mb-3">
-              <button className="w-full py-3 bg-indigo-600 text-white rounded-md font-bold hover:bg-indigo-700 transition cursor-pointer">
-                BUY NOW
-              </button>
-            </Link>
+            <Buynowbtn artwork={artwork} />
 
             {/* ADD TO FAVORITES / WISHLIST BUTTON (Gapped via mb-3 above) */}
             <FavoriteButton artworkId={Number(artwork.art_id)} />
