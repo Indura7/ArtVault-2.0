@@ -32,7 +32,9 @@ export default function ArtistDashboard() {
   const approvedArtworks = artworks.filter(art => art.status === 'Approved').length;
   const pendingApprovals = artworks.filter(art => art.status === 'Pending').length;
   const totalWorkshops = workshops.length;
-  const totalRevenue = artworks.reduce((sum, art) => sum + (art.price), 0);
+  const totalRevenue = artworks
+  .filter((art) => art.status === 'Sold')
+  .reduce((sum, art) => sum + (Number(art.price) || 0), 0);
   const totalAssetValue = artworks.reduce((sum, art) => sum + (Number(art.price) || 0), 0);
 
   useEffect(() => {
@@ -186,7 +188,7 @@ export default function ArtistDashboard() {
           </div>
 
           <div className="p-5 bg-white border border-gray-100 rounded-2xl shadow-sm flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <div className="w-12 h-12 rounded-xl bg-gray-50 text-gray-600 flex items-center justify-center">
               <PiggyBank size={22} />
             </div>
             <div>
