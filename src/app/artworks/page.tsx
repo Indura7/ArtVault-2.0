@@ -22,7 +22,7 @@ export default function ArtworksPage() {
       ? `*, artist(first_name, last_name), medium!inner(medium_name)`
       : `*, artist(first_name, last_name), medium(medium_name)`;
     
-    let query = supabase.from("artwork").select(selectQuery, { count: 'exact' });
+    let query = supabase.from("artwork").select(selectQuery, { count: 'exact' }).in('status', ['Approved', 'Sold']);
 
     if (search.trim() !== '') query = query.ilike('title', `%${search}%`);
     if (medium !== 'All') query = query.ilike('medium.medium_name', medium);  

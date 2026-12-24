@@ -32,7 +32,7 @@ export default function Home() {
             first_name,
             last_name
           )
-        `),
+        `).in('status', ['Approved', 'Sold']),
         supabase.from("artist").select("*"),
         supabase.from("workshop").select("*"),
       ]);
@@ -121,11 +121,11 @@ export default function Home() {
                         alt={art.title || "Artwork"} 
                         className="w-full h-full object-cover group-hover:scale-105 transition duration-500" 
                       />
-                      {art.status && (
+                      {/* {art.status && (
                         <span className="absolute top-3 left-3 text-[10px] font-bold text-white px-2 py-0.5 rounded-full uppercase tracking-wider bg-blue-600">
                           {art.status}
                         </span>
-                      )}
+                      )} */}
                     </div>
                     
                     <div className="p-4">
