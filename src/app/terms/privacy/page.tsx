@@ -50,7 +50,7 @@ export default function PrivacyPage() {
         </div>
 
         <div className="pt-6 border-t border-gray-100 flex flex-col sm:flex-row justify-between items-center text-xs text-gray-500 gap-4">
-          <p>Privacy concerns? Contact privacy@artvault.com</p>
+          <p>Privacy concerns? Contact artvault4official@gmail.com</p>
           <Link href="/terms" className="text-purple-600 font-semibold hover:underline">
             View Terms & Conditions
           </Link>

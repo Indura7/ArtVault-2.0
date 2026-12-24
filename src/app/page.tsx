@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { Calendar, User, Bell, Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
+import FavoriteButton from "@/components/modules/artworks/likecount";
+import NewsletterSignup from "@/components/modules/subscribe/subscribe";
 
 // --- MAIN HOME PAGE COMPONENT ---
 export default function Home() {
@@ -30,7 +32,7 @@ export default function Home() {
             first_name,
             last_name
           )
-        `),
+        `).in('status', ['Approved', 'Sold']),
         supabase.from("artist").select("*"),
         supabase.from("workshop").select("*"),
       ]);
@@ -119,11 +121,11 @@ export default function Home() {
                         alt={art.title || "Artwork"} 
                         className="w-full h-full object-cover group-hover:scale-105 transition duration-500" 
                       />
-                      {art.status && (
+                      {/* {art.status && (
                         <span className="absolute top-3 left-3 text-[10px] font-bold text-white px-2 py-0.5 rounded-full uppercase tracking-wider bg-blue-600">
                           {art.status}
                         </span>
-                      )}
+                      )} */}
                     </div>
                     
                     <div className="p-4">
@@ -327,11 +329,11 @@ export default function Home() {
           </div>
           <h2 className="text-3xl font-serif font-bold mb-3">Stay Informed & Inspired</h2>
           <p className="text-xs text-purple-100 leading-relaxed mb-8 max-w-lg">
-            Our intelligent notification system ensures you're always connected to the artists and events you love.
+            Our intelligent notification system ensures that you're always connected to the artists and events you love.
           </p>
-          <button className="px-8 py-3 bg-white text-gray-900 text-xs font-bold rounded-full hover:bg-gray-100 transition shadow-lg cursor-pointer">
-            Join the Community
-          </button>
+         
+
+          <NewsletterSignup />
         </div>
       </section>
     </div>

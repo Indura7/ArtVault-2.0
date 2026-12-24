@@ -62,7 +62,7 @@ export default function TermsPage() {
         </div>
 
         <div className="pt-6 border-t border-gray-100 flex flex-col sm:flex-row justify-between items-center text-xs text-gray-500 gap-4">
-          <p>Questions? Contact support@artvault.com</p>
+          <p>Questions? Contact artvault4official@gmail.com</p>
           <Link href="/terms/privacy" className="text-purple-600 font-semibold hover:underline">
             View Privacy Policy
           </Link>
