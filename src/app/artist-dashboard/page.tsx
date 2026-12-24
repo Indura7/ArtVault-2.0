@@ -2,6 +2,7 @@
 
 import React, { useState,useEffect } from "react";
 import Link from "next/link";
+import { supabase } from "@/lib/supabase"; // Adjust path to your Supabase client
 import { 
   PlusCircle, 
   Image as ImageIcon, 
@@ -22,6 +23,7 @@ import {supabase} from "@/lib/supabase";
 
 
 export default function ArtistDashboard() {
+  // State for switching between 'artworks' and 'workshops' tabs
   const [activeTab, setActiveTab] = useState<"artworks" | "workshops">("artworks");
   const [artistProfile, setArtistProfile] = useState<{ firstName: string, lastName: string, avatarUrl: string | null } | null>(null);
   const [artworks, setArtworks] = useState<any[]>([]);
@@ -125,11 +127,11 @@ export default function ArtistDashboard() {
           {/* Action Buttons */}
           <div className="flex items-center gap-3">
             <Link 
-            href="/artworks/upload" 
-            className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2.5 rounded-full text-xs font-bold transition shadow-md shadow-purple-200"
+              href="/artworks/upload" 
+              className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2.5 rounded-full text-xs font-bold transition shadow-md shadow-purple-200"
             >
-                 <PlusCircle size={15} />
-                 Upload New Art
+               <PlusCircle size={15} />
+               Upload New Art
             </Link>
             
             <Link 
