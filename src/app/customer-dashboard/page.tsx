@@ -4,18 +4,22 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { 
-  ShoppingBag, 
-  Video, 
-  Heart, 
-  DollarSign, 
-  User, 
-  Mail, 
-  MapPin, 
+import {
+  ShoppingBag,
+  Video,
+  Heart,
+  DollarSign,
+  User,
+  Mail,
+  MapPin,
   ArrowLeft,
   Package,
   Trash2,
-  Loader2
+  Loader2,
+  X,
+  Lock,
+  CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 
 export default function CustomerDashboard() {
@@ -29,13 +33,29 @@ export default function CustomerDashboard() {
   const [orders, setOrders] = useState<any[]>([]);
   const [workshops, setWorkshops] = useState<any[]>([]);
 
+  // Edit Profile States
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileStatus, setProfileStatus] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const [formData, setFormData] = useState({
+    first_name: "",
+    last_name: "",
+    email: "",
+    mobile_no: "",
+    address: "",
+    password: "",
+    confirmPassword: "",
+  });
+
   // Fetch logged-in customer's details, orders, and wishlist items on load
   useEffect(() => {
     async function loadDashboardData() {
       setLoading(true);
 
-      // 1. Get Logged-in Auth User
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
       if (!user) {
         setLoading(false);
@@ -43,7 +63,6 @@ export default function CustomerDashboard() {
         return;
       }
 
-      // 2. Fetch Customer Details from public.customer safely
       let { data: customerDataArray } = await supabase
         .from("customer")
         .select("*")
@@ -52,7 +71,6 @@ export default function CustomerDashboard() {
 
       let customerData = customerDataArray && customerDataArray.length > 0 ? customerDataArray[0] : null;
 
-      // Fallback by email if auth_id was not yet linked
       if (!customerData && user.email) {
         const { data: byEmail } = await supabase
           .from("customer")
@@ -69,7 +87,6 @@ export default function CustomerDashboard() {
         }
       }
 
-      // If still no customer record, create one
       if (!customerData) {
         const fullName = user.user_metadata?.full_name || user.email?.split("@")[0] || "Customer";
         const parts = fullName.split(" ");
@@ -90,8 +107,16 @@ export default function CustomerDashboard() {
 
       if (customerData) {
         setCustomer(customerData);
+        setFormData({
+          first_name: customerData.first_name || "",
+          last_name: customerData.last_name || "",
+          email: customerData.email || user.email || "",
+          mobile_no: customerData.mobile_no || customerData.phone || "",
+          address: customerData.address || "",
+          password: "",
+          confirmPassword: "",
+        });
 
-        // 3. Fetch Wishlist Joined with Artwork & Artist Details (FIXED: artwork_id typo)
         const { data: wishlistData, error: wishError } = await supabase
           .from("wish_list")
           .select(`
@@ -116,7 +141,6 @@ export default function CustomerDashboard() {
           setWishlist(wishlistData);
         }
 
-        // 4. Fetch Customer Orders
         const { data: ordersData, error: ordersError } = await supabase
           .from("orders")
           .select(`
@@ -149,7 +173,105 @@ export default function CustomerDashboard() {
     loadDashboardData();
   }, [router]);
 
-  // Remove item from Wishlist directly inside Dashboard
+  const openEditProfile = () => {
+    setProfileStatus(null);
+    setFormData({
+      first_name: customer?.first_name || "",
+      last_name: customer?.last_name || "",
+      email: customer?.email || "",
+      mobile_no: customer?.mobile_no || customer?.phone || "",
+      address: customer?.address || "",
+      password: "",
+      confirmPassword: "",
+    });
+    setIsEditingProfile(true);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileStatus(null);
+
+    if (!customer) return;
+
+    if (!formData.first_name.trim() || !formData.email.trim()) {
+      setProfileStatus({ type: "error", text: "First name and email are required." });
+      return;
+    }
+
+    if (formData.password) {
+      if (formData.password.length < 6) {
+        setProfileStatus({ type: "error", text: "Password must be at least 6 characters." });
+        return;
+      }
+      if (formData.password !== formData.confirmPassword) {
+        setProfileStatus({ type: "error", text: "Passwords do not match." });
+        return;
+      }
+    }
+
+    setSavingProfile(true);
+
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      const authUpdates: { email?: string; password?: string; data?: Record<string, any> } = {
+        data: {
+          full_name: `${formData.first_name.trim()} ${formData.last_name.trim()}`.trim(),
+        },
+      };
+
+      const emailChanged = user?.email && formData.email.trim() !== user.email;
+      if (emailChanged) {
+        authUpdates.email = formData.email.trim();
+      }
+      if (formData.password) {
+        authUpdates.password = formData.password;
+      }
+
+      if (emailChanged || formData.password || user) {
+        const { error: authError } = await supabase.auth.updateUser(authUpdates);
+        if (authError) throw authError;
+      }
+
+      const { data: updatedCustomer, error: dbError } = await supabase
+        .from("customer")
+        .update({
+          first_name: formData.first_name.trim(),
+          last_name: formData.last_name.trim(),
+          email: formData.email.trim(),
+          mobile_no: formData.mobile_no.trim() || null,
+          address: formData.address.trim() || null,
+        })
+        .eq("customer_id", customer.customer_id)
+        .select("*")
+        .single();
+
+      if (dbError) throw dbError;
+
+      setCustomer(updatedCustomer);
+      setFormData((prev) => ({ ...prev, password: "", confirmPassword: "" }));
+      setProfileStatus({
+        type: "success",
+        text: emailChanged
+          ? "Profile updated! Please check your new email inbox to confirm the email change."
+          : "Profile updated successfully!",
+      });
+
+      setTimeout(() => {
+        setIsEditingProfile(false);
+      }, 1200);
+    } catch (err: any) {
+      setProfileStatus({
+        type: "error",
+        text: err?.message || "Failed to update profile.",
+      });
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   const handleRemoveFromWishlist = async (wishlistEntryId: number) => {
     const { error } = await supabase
       .from("wish_list")
@@ -178,8 +300,8 @@ export default function CustomerDashboard() {
       <div className="bg-white border-b border-gray-100 py-6 px-6 sm:px-12">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <Link 
-              href="/" 
+            <Link
+              href="/"
               className="inline-flex items-center gap-2 text-xs font-semibold text-gray-500 hover:text-purple-600 mb-2 transition"
             >
               <ArrowLeft size={14} /> Back to Home
@@ -193,16 +315,16 @@ export default function CustomerDashboard() {
           </div>
 
           <div className="flex items-center gap-3">
-            <Link 
-              href="/artworks" 
+            <Link
+              href="/artworks"
               className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2.5 rounded-full text-xs font-bold transition shadow-md shadow-purple-200"
             >
               <ShoppingBag size={15} />
               Explore Gallery
             </Link>
 
-            <Link 
-              href="/workshops" 
+            <Link
+              href="/workshops"
               className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2.5 rounded-full text-xs font-bold transition shadow-md shadow-purple-200"
             >
               <Video size={15} />
@@ -213,7 +335,6 @@ export default function CustomerDashboard() {
       </div>
 
       <div className="max-w-7xl mx-auto px-6 sm:px-12 mt-8 space-y-8">
-        
         {/* Stats Cards Overview */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           <div className="p-5 bg-white border border-gray-100 rounded-2xl shadow-sm flex items-center gap-4">
@@ -271,7 +392,7 @@ export default function CustomerDashboard() {
           >
             My Orders ({orders.length})
           </button>
-          
+
           <button
             onClick={() => setActiveTab("workshops")}
             className={`pb-3 text-sm font-bold border-b-2 transition whitespace-nowrap ${
@@ -319,10 +440,10 @@ export default function CustomerDashboard() {
                 return (
                   <div key={order.order_id} className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group">
                     <div className="relative h-48 w-full bg-gray-100 overflow-hidden">
-                      <img 
-                        src={art?.image_path || "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"} 
-                        alt={art?.title || "Artwork"} 
-                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300" 
+                      <img
+                        src={art?.image_path || "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"}
+                        alt={art?.title || "Artwork"}
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                       />
                       {order.status && (
                         <span className="absolute top-3 left-3 text-[10px] font-bold text-white px-2 py-0.5 rounded-full uppercase tracking-wider bg-purple-600">
@@ -367,7 +488,7 @@ export default function CustomerDashboard() {
           </div>
         )}
 
-        {/* TAB 3: DYNAMIC WISHLIST (FROM SUPABASE) */}
+        {/* TAB 3: DYNAMIC WISHLIST */}
         {activeTab === "wishlist" && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {wishlist.length === 0 ? (
@@ -382,7 +503,6 @@ export default function CustomerDashboard() {
                 const art = item.artwork;
                 return (
                   <div key={item.id} className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group relative">
-                    {/* Delete Button */}
                     <button
                       onClick={() => handleRemoveFromWishlist(item.id)}
                       title="Remove from Wishlist"
@@ -392,10 +512,10 @@ export default function CustomerDashboard() {
                     </button>
 
                     <div className="relative h-48 w-full bg-gray-100 overflow-hidden">
-                      <img 
-                        src={art?.image_path || "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"} 
-                        alt={art?.title || "Artwork"} 
-                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300" 
+                      <img
+                        src={art?.image_path || "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"}
+                        alt={art?.title || "Artwork"}
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                       />
                     </div>
 
@@ -413,7 +533,7 @@ export default function CustomerDashboard() {
                       </div>
 
                       <div className="pt-2 border-t border-gray-50">
-                        <Link 
+                        <Link
                           href={`/artworks/${art?.art_id}`}
                           className="w-full inline-flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2.5 rounded-full text-xs font-bold transition shadow-md shadow-purple-200"
                         >
@@ -433,9 +553,18 @@ export default function CustomerDashboard() {
         {activeTab === "profile" && (
           <div className="bg-white border border-gray-100 rounded-2xl p-6 sm:p-8 shadow-sm max-w-2xl space-y-6">
             <div className="flex items-center gap-5">
-              <div className="w-20 h-20 rounded-full bg-purple-100 border-2 border-purple-500 text-purple-700 flex items-center justify-center text-xl font-bold">
-                {customer?.first_name ? customer.first_name[0] : "C"}
+              <div className="w-20 h-20 rounded-full bg-purple-100 border-2 border-purple-500 text-purple-700 flex items-center justify-center text-xl font-bold overflow-hidden shrink-0">
+                {customer?.profile_image  ? (
+                <img
+                  src={customer.profile_image }
+                  alt={`${customer?.first_name || "Customer"} profile`}
+                  className="w-full h-full object-cover"
+                />
+                ) : (
+                <span>{customer?.first_name ? customer.first_name[0].toUpperCase() : "C"}</span>
+                )}
               </div>
+
               <div>
                 <h2 className="text-xl font-bold text-slate-900">
                   {customer?.first_name} {customer?.last_name}
@@ -467,13 +596,149 @@ export default function CustomerDashboard() {
               </div>
             </div>
 
-            <button className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold px-5 py-2.5 rounded-full transition shadow-md shadow-purple-200">
+            <button
+              type="button"
+              onClick={openEditProfile}
+              className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold px-5 py-2.5 rounded-full transition shadow-md shadow-purple-200"
+            >
               Edit Profile Info
             </button>
           </div>
         )}
-
       </div>
+
+      {/* EDIT PROFILE MODAL */}
+      {isEditingProfile && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-xl w-full max-w-lg p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <h3 className="text-lg font-bold text-slate-900">Edit Profile Info</h3>
+              <button
+                type="button"
+                onClick={() => setIsEditingProfile(false)}
+                className="p-1.5 rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-gray-600 mb-1">First Name</label>
+                  <input
+                    type="text"
+                    value={formData.first_name}
+                    onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:border-purple-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-600 mb-1">Last Name</label>
+                  <input
+                    type="text"
+                    value={formData.last_name}
+                    onChange={(e) => setFormData({ ...formData, last_name: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:border-purple-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-gray-600 mb-1">Email Address</label>
+                <input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:border-purple-500"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-gray-600 mb-1">Contact Number</label>
+                  <input
+                    type="text"
+                    value={formData.mobile_no}
+                    onChange={(e) => setFormData({ ...formData, mobile_no: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:border-purple-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-600 mb-1">Shipping Address</label>
+                  <input
+                    type="text"
+                    value={formData.address}
+                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:border-purple-500"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-gray-100 space-y-3">
+                <p className="font-semibold text-gray-700 flex items-center gap-1.5">
+                  <Lock size={14} className="text-purple-600" /> Change Password (Optional)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-gray-600 mb-1">New Password</label>
+                    <input
+                      type="password"
+                      placeholder="Leave blank to keep current"
+                      value={formData.password}
+                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-gray-600 mb-1">Confirm Password</label>
+                    <input
+                      type="password"
+                      placeholder="Re-enter new password"
+                      value={formData.confirmPassword}
+                      onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {profileStatus && (
+                <div
+                  className={`flex items-center gap-2 p-3 rounded-xl font-medium ${
+                    profileStatus.type === "success"
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-red-50 text-red-600"
+                  }`}
+                >
+                  {profileStatus.type === "success" ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+                  <span>{profileStatus.text}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingProfile(false)}
+                  className="px-4 py-2.5 rounded-full border border-gray-200 text-gray-600 font-bold hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white px-5 py-2.5 rounded-full font-bold transition"
+                >
+                  {savingProfile && <Loader2 size={14} className="animate-spin" />}
+                  {savingProfile ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
