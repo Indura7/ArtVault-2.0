@@ -4,9 +4,11 @@ import { useEffect, useState, use } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { Calendar, Clock, User, Video, Award, CheckCircle } from 'lucide-react';
+import MessageArtistButton from '@/components/modules/chat/message-artist-button';
 
 interface WorkshopDetail {
   workshop_id: number;
+  artist_id?: number;
   title: string;
   description?: string;
   location?: string;
@@ -17,10 +19,12 @@ interface WorkshopDetail {
   time?: string;
   venue?: string;
   artist?: {
+    artist_id?: number;
     first_name?: string;
     last_name?: string;
     bio?: string;
     profile_image?: string;
+    avatar_url?: string;
   };
 }
 
@@ -171,11 +175,36 @@ export default function WorkshopDetailPage({ params }: { params: Promise<{ id: s
           <div className="p-6 bg-white rounded-2xl border border-gray-200 shadow-sm space-y-6">
             
             {/* LINKED BUTTON */}
-            <Link href={`/checkout/workshop/${workshop.workshop_id}`} className="block mb-6">
-              <button className="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 rounded-xl shadow-md transition cursor-pointer">
-                RESERVE YOUR SPOT 
-              </button>
-            </Link>
+            <div className="space-y-3">
+              <Link href={`/checkout/workshop/${workshop.workshop_id}`} className="block">
+                <button className="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 rounded-xl shadow-md transition cursor-pointer">
+                  RESERVE YOUR SPOT 
+                </button>
+              </Link>
+
+              {(workshop.artist?.artist_id ?? workshop.artist_id) && (
+                <MessageArtistButton
+                  artistId={Number(workshop.artist?.artist_id ?? workshop.artist_id)}
+                  artistName={
+                    workshop.artist?.first_name
+                      ? `${workshop.artist.first_name} ${workshop.artist.last_name || ''}`.trim()
+                      : 'Instructor'
+                  }
+                  artistAvatarUrl={
+                    workshop.artist?.avatar_url || workshop.artist?.profile_image || null
+                  }
+                  workshop={{
+                    workshop_id: Number(workshop.workshop_id),
+                    title: workshop.title,
+                    date: workshop.date || null,
+                    image_url: workshop.image_url || null,
+                  }}
+                  label="Message Instructor"
+                  variant="outline"
+                  className="w-full"
+                />
+              )}
+            </div>
 
 
             <ul className="space-y-3 text-xs text-gray-600 border-b pb-6">

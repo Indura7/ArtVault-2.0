@@ -4,7 +4,9 @@ import Link from "next/link";
 import Image from "next/image";      
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
+import { MessageCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { getCurrentChatUser, getTotalUnreadCount } from "@/lib/chat";
 
 
 
@@ -15,6 +17,7 @@ export function Navbar() {
   const supabase = createClient();
   const [user, setUser] = useState<any>(null);
   const [userRole, setUserRole] = useState<"artist" | "customer" | null>(null);
+  const [unreadMessages, setUnreadMessages] = useState<number>(0);
 
 useEffect(() => {
      const fetchRole = async (userId: string) => {
@@ -30,7 +33,14 @@ useEffect(() => {
     const checkInitialUser = async () => {
       const { data: { user } } = await supabase.auth.getUser();
       setUser(user);
-      if (user) await fetchRole(user.id);
+      if (user) {
+        await fetchRole(user.id);
+        const chatUser = await getCurrentChatUser();
+        if (chatUser) {
+          const count = await getTotalUnreadCount(chatUser);
+          setUnreadMessages(count);
+        }
+      }
     };
     checkInitialUser();
 
@@ -39,13 +49,25 @@ useEffect(() => {
       setUser(session?.user || null);
       if (session?.user) {
         fetchRole(session.user.id);
+        getCurrentChatUser().then((chatUser) => {
+          if (chatUser) getTotalUnreadCount(chatUser).then(setUnreadMessages);
+        });
       } else {
         setUserRole(null); // Clear role on logout
+        setUnreadMessages(0);
       }
     });
 
     return () => authListener.subscription.unsubscribe();
   }, [supabase]);
+
+  // Refresh unread count when navigating across routes (e.g. leaving /messages)
+  useEffect(() => {
+    if (!user) return;
+    getCurrentChatUser().then((chatUser) => {
+      if (chatUser) getTotalUnreadCount(chatUser).then(setUnreadMessages);
+    });
+  }, [pathname, user]);
 
   
   const handleLogout = async () => {
@@ -131,6 +153,19 @@ useEffect(() => {
         <div className="flex items-center gap-3">
           {user ? (
             <div className="flex items-center gap-2">
+              <Link
+                href="/messages"
+                className="relative inline-flex items-center justify-center p-2 rounded-full border border-purple-200 bg-white text-purple-600 hover:bg-purple-50 transition"
+                title="Messages"
+                aria-label="Messages"
+              >
+                <MessageCircle size={18} />
+                {unreadMessages > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-pink-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                    {unreadMessages > 99 ? "99+" : unreadMessages}
+                  </span>
+                )}
+              </Link>
               <Link 
                 href={userRole === "artist" ? "/artist-dashboard" : "/customer-dashboard"} 
                 className="text-sm font-bold uppercase border-1 border-purple-400 text-white bg-gradient-to-r from-purple-200 to-purple-400 hover:from-purple-300 hover:to-purple-700 px-3 py-1 rounded-full transition-all tracking-wider"

@@ -15,7 +15,8 @@ import {
   ArrowLeft,
   Package,
   Trash2,
-  Loader2
+  Loader2,
+  MessageCircle
 } from "lucide-react";
 
 export default function CustomerDashboard() {
@@ -207,6 +208,14 @@ export default function CustomerDashboard() {
             >
               <Video size={15} />
               Browse Workshops
+            </Link>
+
+            <Link
+              href="/messages"
+              className="inline-flex items-center gap-2 bg-white hover:bg-purple-50 text-purple-600 border border-purple-200 px-4 py-2.5 rounded-full text-xs font-bold transition shadow-sm"
+            >
+              <MessageCircle size={15} />
+              Messages
             </Link>
           </div>
         </div>

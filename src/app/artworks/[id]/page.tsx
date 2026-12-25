@@ -10,6 +10,7 @@ import Artworkcomment from "@/components/modules/artworks/artworkcomment";
 import BuyNowButton from "@/components/modules/artworks/buynowbtn";
 import LikeCount from "@/components/modules/artworks/likecount";
 import FavoriteButton from "@/components/modules/customer/wishlist";
+import MessageArtistButton from "@/components/modules/chat/message-artist-button";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -23,7 +24,8 @@ export default async function ArtworkDetailPage({ params }: PageProps) {
       medium(medium_name),
       artist (
         first_name,
-        last_name)
+        last_name,
+        avatar_url)
     `)
     .eq("art_id", id)
     .single();
@@ -39,7 +41,8 @@ export default async function ArtworkDetailPage({ params }: PageProps) {
       medium(medium_name),
       artist (
         first_name,
-        last_name)
+        last_name,
+        avatar_url)
     `)
     .eq("artist_id", artwork.artist_id)
     .neq("art_id", artwork.art_id) // Exclude the current artwork
@@ -51,7 +54,8 @@ export default async function ArtworkDetailPage({ params }: PageProps) {
       medium(medium_name),
       artist (
         first_name,
-        last_name)
+        last_name,
+        avatar_url)
     `)
     .eq("medium_id", artwork.medium_id) // Make sure 'medium_id' matches your DB column name!
     .neq("art_id", artwork.art_id)
@@ -112,10 +116,34 @@ export default async function ArtworkDetailPage({ params }: PageProps) {
             </h2>
 
               <BuyNowButton artwork={artwork} />
-                <FavoriteButton artworkId={Number(artwork.art_id)} />
-            <p className="flex items-center gap-2 mt-2"><MessagesSquare size={16} className="shrink-0" />Message Artist regarding inquiries.</p>
+              <div className="flex flex-col sm:flex-row items-stretch gap-3">
+                <div className="flex-1">
+                  <FavoriteButton artworkId={Number(artwork.art_id)} />
+                </div>
+                {artwork.artist_id && (
+                  <MessageArtistButton
+                    artistId={Number(artwork.artist_id)}
+                    artistName={
+                      artwork.artist
+                        ? `${artwork.artist.first_name || ""} ${artwork.artist.last_name || ""}`.trim() || "Artist"
+                        : "Artist"
+                    }
+                    artistAvatarUrl={artwork.artist?.avatar_url || null}
+                    artwork={{
+                      art_id: Number(artwork.art_id),
+                      title: artwork.title,
+                      price: artwork.price != null ? Number(artwork.price) : null,
+                      image_path: artwork.image_path || null,
+                    }}
+                    label="Message Artist"
+                    variant="outline"
+                    className="flex-1"
+                  />
+                )}
+              </div>
+            <p className="flex items-center gap-2 mt-2 text-sm text-gray-600"><MessagesSquare size={16} className="shrink-0" />Message the artist regarding inquiries.</p>
             
-            <p className="flex items-center gap-2 mt-0"><Truck size={16}/>Ships directly from the artist</p>
+            <p className="flex items-center gap-2 mt-0 text-sm text-gray-600"><Truck size={16}/>Ships directly from the artist</p>
           </div>
 
         </div>

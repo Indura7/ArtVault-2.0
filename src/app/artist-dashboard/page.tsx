@@ -17,9 +17,9 @@ import {
   Users,
   Brush,
   SquareCheckBig,
-  PiggyBank, 
+  PiggyBank,
+  MessageCircle,
 } from "lucide-react";
-import {supabase} from "@/lib/supabase";
 
 
 export default function ArtistDashboard() {
@@ -140,6 +140,14 @@ export default function ArtistDashboard() {
             >
               <Video size={15} />
               Create Workshop
+            </Link>
+
+            <Link
+              href="/messages"
+              className="inline-flex items-center gap-2 bg-white hover:bg-purple-50 text-purple-600 border border-purple-200 px-4 py-2.5 rounded-full text-xs font-bold transition shadow-sm"
+            >
+              <MessageCircle size={15} />
+              Messages
             </Link>
           </div>
         </div>
