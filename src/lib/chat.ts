@@ -563,6 +563,33 @@ export async function sendMessage(params: {
 }
 
 /**
+ * Deletes a message sent by the current user.
+ * Protected by RLS so only the original sender can delete their message.
+ */
+export async function deleteMessage(
+  messageId: string
+): Promise<{ error: string | null }> {
+  const { data, error } = await supabase
+    .from("messages")
+    .delete()
+    .eq("id", messageId)
+    .select("id");
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  if (!data || data.length === 0) {
+    return {
+      error:
+        "Message could not be deleted. Confirm the sender DELETE policy is applied in Supabase.",
+    };
+  }
+
+  return { error: null };
+}
+
+/**
  * Marks all unread messages sent by the other participant as read.
  */
 export async function markConversationAsRead(

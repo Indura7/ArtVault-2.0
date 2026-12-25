@@ -145,6 +145,49 @@ create trigger trg_on_new_chat_message
   for each row
   execute function public.handle_new_chat_message();
 
+-- Refresh conversation preview metadata when a message is deleted
+create or replace function public.handle_deleted_chat_message()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  latest_msg record;
+begin
+  select content, created_at
+  into latest_msg
+  from public.messages
+  where conversation_id = old.conversation_id
+  order by created_at desc
+  limit 1;
+
+  if found then
+    update public.conversations
+    set
+      last_message_text = left(latest_msg.content, 200),
+      last_message_at = latest_msg.created_at,
+      updated_at = now()
+    where id = old.conversation_id;
+  else
+    update public.conversations
+    set
+      last_message_text = null,
+      last_message_at = created_at,
+      updated_at = now()
+    where id = old.conversation_id;
+  end if;
+
+  return old;
+end;
+$$;
+
+drop trigger if exists trg_on_deleted_chat_message on public.messages;
+create trigger trg_on_deleted_chat_message
+  after delete on public.messages
+  for each row
+  execute function public.handle_deleted_chat_message();
+
 -- 5. Row Level Security (RLS)
 alter table public.conversations enable row level security;
 alter table public.messages enable row level security;
@@ -383,6 +426,17 @@ create policy "Recipients can mark messages read"
   with check (
     sender_auth_id <> auth.uid()
   );
+
+drop policy if exists "Senders can delete their own messages" on public.messages;
+create policy "Senders can delete their own messages"
+  on public.messages
+  for delete
+  using (
+    sender_auth_id = auth.uid()
+  );
+
+-- Ensure Realtime DELETE events include conversation_id for filtered listeners
+alter table public.messages replica identity full;
 
 -- 6. Enable Supabase Realtime replication for live chat tables
 do $$

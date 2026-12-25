@@ -154,6 +154,32 @@ export default function ChatInbox() {
     []
   );
 
+  const handleMessageDeleted = useCallback(
+    (conversationId: string, latestMessage: ChatMessage | null) => {
+      setConversations((prev) => {
+        const updated = prev.map((c) =>
+          c.id === conversationId
+            ? {
+                ...c,
+                last_message_text: latestMessage
+                  ? latestMessage.content.slice(0, 200)
+                  : null,
+                last_message_at: latestMessage
+                  ? latestMessage.created_at
+                  : c.created_at,
+              }
+            : c
+        );
+        return updated.sort(
+          (a, b) =>
+            new Date(b.last_message_at).getTime() -
+            new Date(a.last_message_at).getTime()
+        );
+      });
+    },
+    []
+  );
+
   const handleMessagesRead = useCallback((conversationId: string) => {
     setConversations((prev) =>
       prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
@@ -395,6 +421,7 @@ export default function ChatInbox() {
                   artworkContext={selectedConversation.artwork}
                   workshopContext={selectedConversation.workshop}
                   onMessageActivity={handleMessageActivity}
+                  onMessageDeleted={handleMessageDeleted}
                   onMessagesRead={handleMessagesRead}
                 />
               </div>

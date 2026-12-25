@@ -13,9 +13,11 @@ import {
   MessageSquare,
   Palette,
   Calendar,
+  Trash2,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import {
+  deleteMessage,
   fetchMessages,
   formatMessageDateLabel,
   formatMessageTime,
@@ -41,6 +43,7 @@ interface ChatWindowProps {
   workshopContext?: ChatWorkshopContext | null;
   onClose?: () => void;
   onMessageActivity?: (conversationId: string, latestMessage: ChatMessage) => void;
+  onMessageDeleted?: (conversationId: string, latestMessage: ChatMessage | null) => void;
   onMessagesRead?: (conversationId: string) => void;
   showOpenInboxLink?: boolean;
   className?: string;
@@ -55,6 +58,7 @@ export default function ChatWindow({
   workshopContext = null,
   onClose,
   onMessageActivity,
+  onMessageDeleted,
   onMessagesRead,
   showOpenInboxLink = false,
   className = "",
@@ -68,6 +72,8 @@ export default function ChatWindow({
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<
     "connecting" | "live" | "error"
   >("connecting");
@@ -88,8 +94,13 @@ export default function ChatWindow({
 
   const endRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const messagesRef = useRef<ChatMessage[]>([]);
   const artworkCacheRef = useRef<Map<number, ChatArtworkContext>>(new Map());
   const workshopCacheRef = useRef<Map<number, ChatWorkshopContext>>(new Map());
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   // Seed caches with active context if provided
   useEffect(() => {
@@ -273,6 +284,31 @@ export default function ChatWindow({
           );
         }
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "messages",
+          filter: `conversation_id=eq.${conversationId}`,
+        },
+        (payload) => {
+          const raw = payload.old as Record<string, unknown>;
+          const deletedId = raw?.id ? String(raw.id) : null;
+          if (!deletedId) return;
+
+          const current = messagesRef.current;
+          if (!current.some((m) => m.id === deletedId)) return;
+
+          const next = current.filter((m) => m.id !== deletedId);
+          messagesRef.current = next;
+          setMessages(next);
+          onMessageDeleted?.(
+            conversationId,
+            next.length > 0 ? next[next.length - 1] : null
+          );
+        }
+      )
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
           setConnectionStatus("live");
@@ -290,6 +326,7 @@ export default function ChatWindow({
     conversationId,
     currentUser.authId,
     onMessageActivity,
+    onMessageDeleted,
     onMessagesRead,
     scrollToBottom,
   ]);
@@ -339,6 +376,30 @@ export default function ChatWindow({
     scrollToBottom("smooth");
     setIsSending(false);
     textareaRef.current?.focus();
+  };
+
+  const handleDeleteMessage = async (messageId: string) => {
+    if (deletingId) return;
+    setDeletingId(messageId);
+    setError(null);
+
+    const { error: deleteError } = await deleteMessage(messageId);
+    if (deleteError) {
+      setError(deleteError);
+      setDeletingId(null);
+      setConfirmDeleteId(null);
+      return;
+    }
+
+    setConfirmDeleteId(null);
+    setDeletingId(null);
+    const next = messagesRef.current.filter((m) => m.id !== messageId);
+    messagesRef.current = next;
+    setMessages(next);
+    onMessageDeleted?.(
+      conversationId,
+      next.length > 0 ? next[next.length - 1] : null
+    );
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -527,7 +588,7 @@ export default function ChatWindow({
                 )}
 
                 <div
-                  className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}
+                  className={`group flex flex-col ${isMine ? "items-end" : "items-start"}`}
                 >
                   {msg.artwork && (
                     <Link
@@ -607,10 +668,47 @@ export default function ChatWindow({
                   </div>
 
                   <div
-                    className={`flex items-center gap-1 mt-1 px-1 text-[10px] text-slate-400 ${
+                    className={`flex items-center gap-1.5 mt-1 px-1 text-[10px] text-slate-400 ${
                       isMine ? "justify-end" : "justify-start"
                     }`}
                   >
+                    {isMine &&
+                      (confirmDeleteId === msg.id ? (
+                        <span className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 text-red-700 px-2 py-0.5 rounded-full">
+                          <span>Delete?</span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMessage(msg.id)}
+                            disabled={deletingId === msg.id}
+                            className="font-bold text-red-700 hover:text-red-900 cursor-pointer disabled:opacity-50 inline-flex items-center gap-0.5"
+                          >
+                            {deletingId === msg.id ? (
+                              <Loader2 size={10} className="animate-spin" />
+                            ) : (
+                              "Yes"
+                            )}
+                          </button>
+                          <span className="text-red-300">|</span>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            disabled={deletingId === msg.id}
+                            className="font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(msg.id)}
+                          aria-label="Delete message"
+                          title="Delete message"
+                          className="p-0.5 rounded text-slate-400 hover:text-red-600 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 transition cursor-pointer"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      ))}
                     <span>{formatMessageTime(msg.created_at)}</span>
                     {isMine &&
                       (msg.is_read ? (
