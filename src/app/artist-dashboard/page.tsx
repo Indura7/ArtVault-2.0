@@ -19,15 +19,63 @@ import {
   SquareCheckBig,
   PiggyBank,
   MessageCircle,
+  ShieldAlert,
+  CheckCircle,
+  XCircle,
+  X,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
 
+interface ArtistDispute {
+  id: string;
+  order_id: number;
+  art_id: number;
+  customer_id: number;
+  artist_id: number;
+  reason: string;
+  status:
+    | "Pending Artist Review"
+    | "Artist Approved"
+    | "Artist Rejected"
+    | "Reverse Approved"
+    | "Admin Rejected";
+  artist_response?: string | null;
+  artist_responded_at?: string | null;
+  admin_response?: string | null;
+  admin_responded_at?: string | null;
+  created_at: string;
+  artwork?: {
+    art_id: number;
+    title?: string | null;
+    image_path?: string | null;
+    price?: number | null;
+  } | null;
+  customer?: {
+    first_name?: string | null;
+    last_name?: string | null;
+    email?: string | null;
+  } | null;
+  orders?: {
+    order_id: number;
+    order_date?: string | null;
+    total_amount?: number | null;
+    status?: string | null;
+  } | null;
+}
 
 export default function ArtistDashboard() {
-  // State for switching between 'artworks' and 'workshops' tabs
-  const [activeTab, setActiveTab] = useState<"artworks" | "workshops">("artworks");
+  // State for switching between 'artworks', 'workshops', and 'disputes' tabs
+  const [activeTab, setActiveTab] = useState<"artworks" | "workshops" | "disputes">("artworks");
   const [artistProfile, setArtistProfile] = useState<{ firstName: string, lastName: string, avatarUrl: string | null } | null>(null);
   const [artworks, setArtworks] = useState<any[]>([]);
   const [workshops, setWorkshops] = useState<any[]>([]);
+  const [disputes, setDisputes] = useState<ArtistDispute[]>([]);
+  const [reviewingDispute, setReviewingDispute] = useState<ArtistDispute | null>(null);
+  const [reviewAction, setReviewAction] = useState<"approve" | "reject">("approve");
+  const [reviewReason, setReviewReason] = useState("");
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [activeUserId, setActiveUserId] = useState<number | null>(null);
   const totalArtworks = artworks.length;
@@ -81,6 +129,36 @@ export default function ArtistDashboard() {
         } else if (error) {
           console.error("Error fetching artworks:", error);
         }
+
+        // 4. Fetch disputes for this artist
+        const { data: disputesData, error: disputesError } = await supabase
+          .from("disputes")
+          .select(`
+            *,
+            artwork:art_id (
+              art_id,
+              title,
+              image_path,
+              price
+            ),
+            customer:customer_id (
+              first_name,
+              last_name,
+              email
+            ),
+            orders:order_id (
+              order_id,
+              order_date,
+              total_amount,
+              status
+            )
+          `)
+          .eq("artist_id", artistId)
+          .order("created_at", { ascending: false });
+
+        if (!disputesError && disputesData) {
+          setDisputes(disputesData as ArtistDispute[]);
+        }
       }
 
       setIsLoading(false);
@@ -88,6 +166,94 @@ export default function ArtistDashboard() {
 
     fetchArtistData();
   }, []);
+
+  const pendingDisputesCount = disputes.filter(
+    (d) => d.status === "Pending Artist Review"
+  ).length;
+
+  const handleSubmitDisputeReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewingDispute || isSubmittingReview) return;
+
+    const trimmed = reviewReason.trim();
+    if (!trimmed) {
+      setReviewError(
+        reviewAction === "approve"
+          ? "Please provide an acceptable reason for the Admin to approve the reverse order."
+          : "Please explain why you are rejecting this dispute."
+      );
+      return;
+    }
+
+    setIsSubmittingReview(true);
+    setReviewError(null);
+
+    const newStatus: ArtistDispute["status"] =
+      reviewAction === "approve" ? "Artist Approved" : "Artist Rejected";
+    const respondedAt = new Date().toISOString();
+
+    const { error } = await supabase
+      .from("disputes")
+      .update({
+        status: newStatus,
+        artist_response: trimmed,
+        artist_responded_at: respondedAt,
+      })
+      .eq("id", reviewingDispute.id);
+
+    if (error) {
+      setReviewError(error.message || "Failed to update dispute.");
+      setIsSubmittingReview(false);
+      return;
+    }
+
+    setDisputes((prev) =>
+      prev.map((d) =>
+        d.id === reviewingDispute.id
+          ? {
+              ...d,
+              status: newStatus,
+              artist_response: trimmed,
+              artist_responded_at: respondedAt,
+            }
+          : d
+      )
+    );
+
+    // Notify customer by email (non-blocking)
+    try {
+      const custEmail = reviewingDispute.customer?.email;
+      if (custEmail) {
+        const custName = `${reviewingDispute.customer?.first_name || ""} ${
+          reviewingDispute.customer?.last_name || ""
+        }`.trim();
+        await fetch("/api/email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "dispute_artist_decision",
+            recipientEmail: custEmail,
+            recipientName: custName || "Customer",
+            itemTitle: reviewingDispute.artwork?.title || "Artwork",
+            orderId: reviewingDispute.order_id,
+            disputeStatus: newStatus,
+            disputeReason: trimmed,
+            itemLink:
+              typeof window !== "undefined"
+                ? `${window.location.origin}/customer-dashboard`
+                : undefined,
+          }),
+        });
+      }
+    } catch (emailErr) {
+      console.warn("Dispute decision email could not be sent:", emailErr);
+    }
+
+    setIsSubmittingReview(false);
+    setReviewingDispute(null);
+    setReviewReason("");
+    setReviewError(null);
+  };
 
 
   return (
@@ -242,6 +408,22 @@ export default function ArtistDashboard() {
           >
             My Workshops ({workshops.length})
           </button>
+
+          <button
+            onClick={() => setActiveTab("disputes")}
+            className={`pb-3 text-sm font-bold border-b-2 transition flex items-center gap-2 ${
+              activeTab === "disputes"
+                ? "border-purple-600 text-purple-600"
+                : "border-transparent text-gray-400 hover:text-gray-600"
+            }`}
+          >
+            <span>Disputes ({disputes.length})</span>
+            {pendingDisputesCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">
+                {pendingDisputesCount} pending
+              </span>
+            )}
+          </button>
         </div>
 
         {/* TAB 1: ARTWORKS GRID */}
@@ -321,7 +503,239 @@ export default function ArtistDashboard() {
             )}
           </div>
         )}
+
+        {/* TAB 3: ORDER DISPUTES */}
+        {activeTab === "disputes" && (
+          <div className="space-y-4">
+            {isLoading ? (
+              <p className="text-gray-500 font-semibold">Loading disputes...</p>
+            ) : disputes.length === 0 ? (
+              <div className="bg-white border border-dashed border-gray-200 rounded-2xl p-12 text-center space-y-2">
+                <ShieldAlert className="w-8 h-8 text-gray-300 mx-auto" />
+                <p className="text-sm font-semibold text-gray-600">
+                  No disputes opened for your artworks
+                </p>
+                <p className="text-xs text-gray-400">
+                  When a customer opens a dispute within 7 days of purchase, it will
+                  appear here for your review.
+                </p>
+              </div>
+            ) : (
+              disputes.map((dispute) => {
+                const isPending = dispute.status === "Pending Artist Review";
+                const custName =
+                  `${dispute.customer?.first_name || ""} ${
+                    dispute.customer?.last_name || ""
+                  }`.trim() || "Customer";
+
+                return (
+                  <div
+                    key={dispute.id}
+                    className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row gap-5"
+                  >
+                    <img
+                      src={
+                        dispute.artwork?.image_path ||
+                        "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"
+                      }
+                      alt={dispute.artwork?.title || "Artwork"}
+                      className="w-full md:w-32 h-32 rounded-xl object-cover shrink-0 bg-gray-100"
+                    />
+
+                    <div className="flex-1 space-y-2.5 min-w-0">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h3 className="font-serif font-bold text-lg text-slate-900">
+                            {dispute.artwork?.title || `Artwork #${dispute.art_id}`}
+                          </h3>
+                          <p className="text-xs text-gray-500">
+                            Order #{dispute.order_id} &middot;{" "}
+                            {Number(
+                              dispute.orders?.total_amount ??
+                                dispute.artwork?.price ??
+                                0
+                            ).toLocaleString()}{" "}
+                            LKR &middot; Opened{" "}
+                            {new Date(dispute.created_at).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                            dispute.status === "Pending Artist Review"
+                              ? "bg-amber-100 text-amber-800 border-amber-200"
+                              : dispute.status === "Artist Approved"
+                              ? "bg-blue-100 text-blue-800 border-blue-200"
+                              : dispute.status === "Reverse Approved"
+                              ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                              : "bg-red-100 text-red-700 border-red-200"
+                          }`}
+                        >
+                          {dispute.status}
+                        </span>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-gray-50 border border-gray-100 text-xs space-y-1">
+                        <p className="text-gray-500 font-semibold">
+                          Customer: {custName}{" "}
+                          {dispute.customer?.email
+                            ? `(${dispute.customer.email})`
+                            : ""}
+                        </p>
+                        <p className="text-slate-800">
+                          <strong>Dispute reason:</strong> {dispute.reason}
+                        </p>
+                      </div>
+
+                      {dispute.artist_response && (
+                        <div className="p-3 rounded-xl bg-purple-50/70 border border-purple-100 text-xs text-purple-900">
+                          <strong>Your response:</strong> {dispute.artist_response}
+                        </div>
+                      )}
+
+                      {dispute.admin_response && (
+                        <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-800">
+                          <strong>Admin decision note:</strong>{" "}
+                          {dispute.admin_response}
+                        </div>
+                      )}
+
+                      {isPending && (
+                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReviewingDispute(dispute);
+                              setReviewAction("approve");
+                              setReviewReason("");
+                              setReviewError(null);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer"
+                          >
+                            <CheckCircle size={14} />
+                            Approve &amp; Send to Admin
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReviewingDispute(dispute);
+                              setReviewAction("reject");
+                              setReviewReason("");
+                              setReviewError(null);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold uppercase tracking-wider transition cursor-pointer"
+                          >
+                            <XCircle size={14} />
+                            Reject Dispute
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Artist Dispute Review Modal */}
+      {reviewingDispute && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-4"
+          onClick={() => {
+            if (!isSubmittingReview) setReviewingDispute(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  {reviewAction === "approve"
+                    ? "Approve Dispute for Admin Review"
+                    : "Reject Dispute"}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Order #{reviewingDispute.order_id} &middot;{" "}
+                  {reviewingDispute.artwork?.title || "Artwork"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewingDispute(null)}
+                disabled={isSubmittingReview}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {reviewAction === "approve"
+                ? "Provide a clear, acceptable reason for the Admin team to approve reversing this order."
+                : "Explain clearly to the customer why this dispute is being rejected."}
+            </p>
+
+            {reviewError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                <AlertCircle size={15} className="shrink-0" />
+                <span>{reviewError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitDisputeReview} className="space-y-4">
+              <textarea
+                rows={4}
+                required
+                value={reviewReason}
+                onChange={(e) => setReviewReason(e.target.value)}
+                disabled={isSubmittingReview}
+                placeholder={
+                  reviewAction === "approve"
+                    ? "E.g. Package was damaged in transit; confirmed via courier photos and buyer returned item..."
+                    : "E.g. Item was delivered intact and matches listing description; tracking proof attached..."
+                }
+                className="w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-800 focus:outline-none focus:border-purple-500 resize-none disabled:opacity-50"
+              />
+
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setReviewingDispute(null)}
+                  disabled={isSubmittingReview}
+                  className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold uppercase tracking-wider hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingReview || !reviewReason.trim()}
+                  className={`flex-1 py-2.5 px-4 rounded-xl text-white text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 ${
+                    reviewAction === "approve"
+                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      : "bg-red-600 hover:bg-red-700"
+                  }`}
+                >
+                  {isSubmittingReview ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      Saving...
+                    </>
+                  ) : reviewAction === "approve" ? (
+                    "Approve & Escalate"
+                  ) : (
+                    "Confirm Reject"
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
