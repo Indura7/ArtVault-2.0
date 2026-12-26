@@ -1,26 +1,31 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { 
-  ShoppingBag, 
-  Video, 
-  Heart, 
-  DollarSign, 
-  User, 
-  Mail, 
-  MapPin, 
+import {
+  ShoppingBag,
+  Video,
+  Heart,
+  DollarSign,
+  User,
+  Mail,
+  MapPin,
   ArrowLeft,
   Package,
   Trash2,
-  Loader2
+  Loader2,
+  MessageCircle,
+  Star,
+  X,
 } from "lucide-react";
 
 export default function CustomerDashboard() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<"orders" | "workshops" | "wishlist" | "profile">("orders");
+  const [activeTab, setActiveTab] = useState<
+    "orders" | "purchased" | "workshops" | "wishlist" | "profile"
+  >("orders");
   const [loading, setLoading] = useState(true);
 
   // Dynamic Data States
@@ -29,13 +34,43 @@ export default function CustomerDashboard() {
   const [orders, setOrders] = useState<any[]>([]);
   const [workshops, setWorkshops] = useState<any[]>([]);
 
-  // Fetch logged-in customer's details, orders, and wishlist items on load
+  // Inline Review Modal States
+  const [reviewTarget, setReviewTarget] = useState<any | null>(null);
+  const [rating, setRating] = useState<number>(0);
+  const [hoveredStar, setHoveredStar] = useState<number>(0);
+  const [comment, setComment] = useState<string>("");
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+
+  // Unique purchased artworks from orders (preserves order review fields)
+  const purchasedArtworks = useMemo(() => {
+    const seen = new Set<string | number>();
+    const list: any[] = [];
+
+    for (const order of orders) {
+      const art = order.artwork;
+      const artId = art?.art_id ?? order.art_id;
+      if (!artId || seen.has(artId)) continue;
+      seen.add(artId);
+      list.push({
+        art_id: artId,
+        title: art?.title || "Untitled Artwork",
+        image_path: art?.image_path,
+        price: art?.price,
+        order,
+      });
+    }
+
+    return list;
+  }, [orders]);
+
   useEffect(() => {
     async function loadDashboardData() {
       setLoading(true);
 
-      // 1. Get Logged-in Auth User
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
       if (!user) {
         setLoading(false);
@@ -43,16 +78,15 @@ export default function CustomerDashboard() {
         return;
       }
 
-      // 2. Fetch Customer Details from public.customer safely
       let { data: customerDataArray } = await supabase
         .from("customer")
         .select("*")
         .eq("auth_id", user.id)
         .limit(1);
 
-      let customerData = customerDataArray && customerDataArray.length > 0 ? customerDataArray[0] : null;
+      let customerData =
+        customerDataArray && customerDataArray.length > 0 ? customerDataArray[0] : null;
 
-      // Fallback by email if auth_id was not yet linked
       if (!customerData && user.email) {
         const { data: byEmail } = await supabase
           .from("customer")
@@ -69,9 +103,9 @@ export default function CustomerDashboard() {
         }
       }
 
-      // If still no customer record, create one
       if (!customerData) {
-        const fullName = user.user_metadata?.full_name || user.email?.split("@")[0] || "Customer";
+        const fullName =
+          user.user_metadata?.full_name || user.email?.split("@")[0] || "Customer";
         const parts = fullName.split(" ");
         const first_name = parts[0] || "Customer";
         const last_name = parts.slice(1).join(" ") || "";
@@ -91,7 +125,6 @@ export default function CustomerDashboard() {
       if (customerData) {
         setCustomer(customerData);
 
-        // 3. Fetch Wishlist Joined with Artwork & Artist Details (FIXED: artwork_id typo)
         const { data: wishlistData, error: wishError } = await supabase
           .from("wish_list")
           .select(`
@@ -116,7 +149,6 @@ export default function CustomerDashboard() {
           setWishlist(wishlistData);
         }
 
-        // 4. Fetch Customer Orders
         const { data: ordersData, error: ordersError } = await supabase
           .from("orders")
           .select(`
@@ -124,11 +156,15 @@ export default function CustomerDashboard() {
             order_date,
             total_amount,
             status,
+            rating,
+            review,
+            reviewed_at,
             buyer_name,
             phone,
             address,
             city,
             postal_code,
+            art_id,
             artwork:artwork!fk_artwork_link (
               art_id,
               title,
@@ -138,7 +174,9 @@ export default function CustomerDashboard() {
           `)
           .eq("customer_id", customerData.customer_id);
 
-        if (!ordersError && ordersData) {
+        if (ordersError) {
+          console.error("Error fetching orders:", ordersError.message || ordersError);
+        } else if (ordersData) {
           setOrders(ordersData);
         }
       }
@@ -149,7 +187,6 @@ export default function CustomerDashboard() {
     loadDashboardData();
   }, [router]);
 
-  // Remove item from Wishlist directly inside Dashboard
   const handleRemoveFromWishlist = async (wishlistEntryId: number) => {
     const { error } = await supabase
       .from("wish_list")
@@ -161,6 +198,72 @@ export default function CustomerDashboard() {
     } else {
       console.error("Error removing item:", error.message || error);
     }
+  };
+
+  // Open the inline review modal pre-filled with any existing rating/review
+  const openReviewModal = (target: any) => {
+    setReviewTarget(target);
+    setRating(target.rating || 0);
+    setHoveredStar(0);
+    setComment(target.review || "");
+    setReviewError(null);
+  };
+
+  const closeReviewModal = () => {
+    setReviewTarget(null);
+    setReviewError(null);
+  };
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewTarget || !customer) return;
+
+    if (rating < 1 || rating > 5) {
+      setReviewError("Please select a star rating from 1 to 5.");
+      return;
+    }
+
+    setSubmittingReview(true);
+    setReviewError(null);
+
+    const reviewedAt = new Date().toISOString();
+    const trimmedComment = comment.trim();
+
+    const { error } = await supabase
+      .from("orders")
+      .update({
+        rating,
+        review: trimmedComment,
+        reviewed_at: reviewedAt,
+      })
+      .eq("order_id", reviewTarget.orderId)
+      .eq("customer_id", customer.customer_id);
+
+    setSubmittingReview(false);
+
+    if (error) {
+      setReviewError(error.message || "Could not save your review.");
+      return;
+    }
+
+    // Update local state immediately
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.order_id === reviewTarget.orderId
+          ? { ...o, rating, review: trimmedComment, reviewed_at: reviewedAt }
+          : o
+      )
+    );
+    closeReviewModal();
+  };
+
+  const activeStar = hoveredStar || rating;
+  const ratingLabels: Record<number, string> = {
+    1: "Poor",
+    2: "Fair",
+    3: "Good",
+    4: "Very Good",
+    5: "Excellent!",
   };
 
   if (loading) {
@@ -178,8 +281,8 @@ export default function CustomerDashboard() {
       <div className="bg-white border-b border-gray-100 py-6 px-6 sm:px-12">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <Link 
-              href="/" 
+            <Link
+              href="/"
               className="inline-flex items-center gap-2 text-xs font-semibold text-gray-500 hover:text-purple-600 mb-2 transition"
             >
               <ArrowLeft size={14} /> Back to Home
@@ -193,27 +296,34 @@ export default function CustomerDashboard() {
           </div>
 
           <div className="flex items-center gap-3">
-            <Link 
-              href="/artworks" 
+            <Link
+              href="/artworks"
               className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2.5 rounded-full text-xs font-bold transition shadow-md shadow-purple-200"
             >
               <ShoppingBag size={15} />
               Explore Gallery
             </Link>
 
-            <Link 
-              href="/workshops" 
+            <Link
+              href="/workshops"
               className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2.5 rounded-full text-xs font-bold transition shadow-md shadow-purple-200"
             >
               <Video size={15} />
               Browse Workshops
+            </Link>
+
+            <Link
+              href="/messages"
+              className="inline-flex items-center gap-2 bg-white hover:bg-purple-50 text-purple-600 border border-purple-200 px-4 py-2.5 rounded-full text-xs font-bold transition shadow-sm"
+            >
+              <MessageCircle size={15} />
+              Messages
             </Link>
           </div>
         </div>
       </div>
 
       <div className="max-w-7xl mx-auto px-6 sm:px-12 mt-8 space-y-8">
-        
         {/* Stats Cards Overview */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           <div className="p-5 bg-white border border-gray-100 rounded-2xl shadow-sm flex items-center gap-4">
@@ -221,8 +331,12 @@ export default function CustomerDashboard() {
               <Package size={22} />
             </div>
             <div>
-              <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">Purchased Art</p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-0.5">{orders.length}</h3>
+              <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">
+                Purchased Art
+              </p>
+              <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
+                {purchasedArtworks.length}
+              </h3>
             </div>
           </div>
 
@@ -231,7 +345,9 @@ export default function CustomerDashboard() {
               <Video size={22} />
             </div>
             <div>
-              <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">My Workshops</p>
+              <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">
+                My Workshops
+              </p>
               <h3 className="text-2xl font-bold text-slate-900 mt-0.5">{workshops.length}</h3>
             </div>
           </div>
@@ -241,7 +357,9 @@ export default function CustomerDashboard() {
               <Heart size={22} />
             </div>
             <div>
-              <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">Wishlist Items</p>
+              <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">
+                Wishlist Items
+              </p>
               <h3 className="text-2xl font-bold text-slate-900 mt-0.5">{wishlist.length}</h3>
             </div>
           </div>
@@ -251,9 +369,14 @@ export default function CustomerDashboard() {
               <DollarSign size={22} />
             </div>
             <div>
-              <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">Total Spent</p>
+              <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">
+                Total Spent
+              </p>
               <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
-                {orders.reduce((acc, order) => acc + (Number(order.total_amount) || 0), 0).toLocaleString("en-US", { minimumFractionDigits: 2 })} LKR
+                {orders
+                  .reduce((acc, order) => acc + (Number(order.total_amount) || 0), 0)
+                  .toLocaleString("en-US", { minimumFractionDigits: 2 })}{" "}
+                LKR
               </h3>
             </div>
           </div>
@@ -271,7 +394,18 @@ export default function CustomerDashboard() {
           >
             My Orders ({orders.length})
           </button>
-          
+
+          <button
+            onClick={() => setActiveTab("purchased")}
+            className={`pb-3 text-sm font-bold border-b-2 transition whitespace-nowrap ${
+              activeTab === "purchased"
+                ? "border-purple-600 text-purple-600"
+                : "border-transparent text-gray-400 hover:text-gray-600"
+            }`}
+          >
+            Purchased Artworks ({purchasedArtworks.length})
+          </button>
+
           <button
             onClick={() => setActiveTab("workshops")}
             className={`pb-3 text-sm font-bold border-b-2 transition whitespace-nowrap ${
@@ -317,12 +451,18 @@ export default function CustomerDashboard() {
               orders.map((order) => {
                 const art = order.artwork;
                 return (
-                  <div key={order.order_id} className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group">
+                  <div
+                    key={order.order_id}
+                    className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group"
+                  >
                     <div className="relative h-48 w-full bg-gray-100 overflow-hidden">
-                      <img 
-                        src={art?.image_path || "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"} 
-                        alt={art?.title || "Artwork"} 
-                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300" 
+                      <img
+                        src={
+                          art?.image_path ||
+                          "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"
+                        }
+                        alt={art?.title || "Artwork"}
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                       />
                       {order.status && (
                         <span className="absolute top-3 left-3 text-[10px] font-bold text-white px-2 py-0.5 rounded-full uppercase tracking-wider bg-purple-600">
@@ -331,10 +471,14 @@ export default function CustomerDashboard() {
                       )}
                     </div>
                     <div className="p-5 space-y-2">
-                      <h3 className="font-serif font-bold text-base text-slate-900 truncate">{art?.title || "Artwork Order"}</h3>
+                      <h3 className="font-serif font-bold text-base text-slate-900 truncate">
+                        {art?.title || "Artwork Order"}
+                      </h3>
                       <div className="flex justify-between items-center text-xs">
                         <span className="text-gray-400">
-                          {order.order_date ? new Date(order.order_date).toLocaleDateString() : ""}
+                          {order.order_date
+                            ? new Date(order.order_date).toLocaleDateString()
+                            : ""}
                         </span>
                         <span className="font-bold text-purple-600">
                           {Number(order.total_amount || 0).toLocaleString()} LKR
@@ -348,18 +492,137 @@ export default function CustomerDashboard() {
           </div>
         )}
 
-        {/* TAB 2: ENROLLED WORKSHOPS */}
+        {/* TAB 2: PURCHASED ARTWORKS WITH INLINE REVIEW BUTTON */}
+        {activeTab === "purchased" && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {purchasedArtworks.length === 0 ? (
+              <div className="col-span-full py-12 text-center bg-white border border-dashed border-gray-200 rounded-2xl">
+                <p className="text-sm text-gray-500">No purchased artworks found.</p>
+              </div>
+            ) : (
+              purchasedArtworks.map((item) => {
+                const matchedOrder = item.order;
+                const canReview =
+                  matchedOrder &&
+                  ["Paid", "Completed", "Delivered"].includes(matchedOrder.status);
+
+                return (
+                  <div
+                    key={item.art_id}
+                    className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="relative h-48 w-full bg-gray-100 overflow-hidden">
+                        <img
+                          src={
+                            item.image_path ||
+                            "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"
+                          }
+                          alt={item.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                        />
+                        {matchedOrder?.status && (
+                          <span className="absolute top-3 left-3 text-[10px] font-bold text-white px-2 py-0.5 rounded-full uppercase tracking-wider bg-slate-900/80">
+                            {matchedOrder.status}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-5 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="font-serif font-bold text-base text-slate-900 truncate">
+                            {item.title}
+                          </h3>
+                          <span className="font-bold text-xs text-purple-600 shrink-0">
+                            {item.price
+                              ? `${Number(item.price).toLocaleString()} LKR`
+                              : "N/A"}
+                          </span>
+                        </div>
+
+                        {matchedOrder?.rating && (
+                          <div className="bg-amber-50/70 border border-amber-100 rounded-xl p-2.5 space-y-1">
+                            <div className="flex items-center gap-0.5">
+                              {[1, 2, 3, 4, 5].map((s) => (
+                                <Star
+                                  key={s}
+                                  size={13}
+                                  className={
+                                    s <= matchedOrder.rating
+                                      ? "fill-amber-400 text-amber-400"
+                                      : "text-gray-300"
+                                  }
+                                />
+                              ))}
+                            </div>
+                            {matchedOrder.review && (
+                              <p className="text-xs text-slate-600 line-clamp-2">
+                                &ldquo;{matchedOrder.review}&rdquo;
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="px-5 pb-5 flex items-center gap-2">
+                      <Link
+                        href={`/artworks/${item.art_id}`}
+                        className="flex-1 inline-flex items-center justify-center bg-gray-100 hover:bg-gray-200 text-slate-700 px-3 py-2 rounded-full text-xs font-bold transition"
+                      >
+                        View Artwork
+                      </Link>
+
+                      {canReview ? (
+                        <button
+                          onClick={() =>
+                            openReviewModal({
+                              orderId: matchedOrder.order_id,
+                              artworkTitle: item.title,
+                              artworkImage: item.image_path,
+                              rating: matchedOrder.rating,
+                              review: matchedOrder.review,
+                            })
+                          }
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 bg-purple-600 hover:bg-purple-700 text-white px-3 py-2 rounded-full text-xs font-bold transition"
+                        >
+                          <Star size={13} className="fill-current" />
+                          {matchedOrder.rating ? "Edit Review" : "Review"}
+                        </button>
+                      ) : (
+                        <span className="flex-1 text-center text-[11px] font-medium text-gray-400">
+                          {matchedOrder?.status === "Pending"
+                            ? "Awaiting payment"
+                            : "Unavailable"}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: ENROLLED WORKSHOPS */}
         {activeTab === "workshops" && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {workshops.length === 0 ? (
               <div className="col-span-full py-12 text-center bg-white border border-dashed border-gray-200 rounded-2xl">
-                <p className="text-sm text-gray-500">You haven't enrolled in any workshops yet.</p>
+                <p className="text-sm text-gray-500">
+                  You haven&apos;t enrolled in any workshops yet.
+                </p>
               </div>
             ) : (
               workshops.map((ws) => (
-                <div key={ws.id} className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm">
+                <div
+                  key={ws.id}
+                  className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm"
+                >
                   <div className="p-5">
-                    <h3 className="font-serif font-bold text-base text-slate-900">{ws.title}</h3>
+                    <h3 className="font-serif font-bold text-base text-slate-900">
+                      {ws.title}
+                    </h3>
                   </div>
                 </div>
               ))
@@ -367,13 +630,16 @@ export default function CustomerDashboard() {
           </div>
         )}
 
-        {/* TAB 3: DYNAMIC WISHLIST (FROM SUPABASE) */}
+        {/* TAB 4: DYNAMIC WISHLIST */}
         {activeTab === "wishlist" && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {wishlist.length === 0 ? (
               <div className="col-span-full py-12 text-center bg-white border border-dashed border-gray-200 rounded-2xl">
                 <p className="text-sm text-gray-500">Your wishlist is currently empty.</p>
-                <Link href="/artworks" className="mt-3 inline-block text-xs font-bold text-purple-600 hover:underline">
+                <Link
+                  href="/artworks"
+                  className="mt-3 inline-block text-xs font-bold text-purple-600 hover:underline"
+                >
                   Browse Gallery to Add Artworks
                 </Link>
               </div>
@@ -381,8 +647,10 @@ export default function CustomerDashboard() {
               wishlist.map((item) => {
                 const art = item.artwork;
                 return (
-                  <div key={item.id} className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group relative">
-                    {/* Delete Button */}
+                  <div
+                    key={item.id}
+                    className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group relative"
+                  >
                     <button
                       onClick={() => handleRemoveFromWishlist(item.id)}
                       title="Remove from Wishlist"
@@ -392,17 +660,22 @@ export default function CustomerDashboard() {
                     </button>
 
                     <div className="relative h-48 w-full bg-gray-100 overflow-hidden">
-                      <img 
-                        src={art?.image_path || "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"} 
-                        alt={art?.title || "Artwork"} 
-                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300" 
+                      <img
+                        src={
+                          art?.image_path ||
+                          "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"
+                        }
+                        alt={art?.title || "Artwork"}
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                       />
                     </div>
 
                     <div className="p-5 space-y-3">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <h3 className="font-serif font-bold text-base text-slate-900 truncate">{art?.title || "Untitled Artwork"}</h3>
+                          <h3 className="font-serif font-bold text-base text-slate-900 truncate">
+                            {art?.title || "Untitled Artwork"}
+                          </h3>
                           <p className="text-xs text-gray-500">
                             By {art?.artist?.first_name || ""} {art?.artist?.last_name || ""}
                           </p>
@@ -413,7 +686,7 @@ export default function CustomerDashboard() {
                       </div>
 
                       <div className="pt-2 border-t border-gray-50">
-                        <Link 
+                        <Link
                           href={`/artworks/${art?.art_id}`}
                           className="w-full inline-flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2.5 rounded-full text-xs font-bold transition shadow-md shadow-purple-200"
                         >
@@ -429,7 +702,7 @@ export default function CustomerDashboard() {
           </div>
         )}
 
-        {/* TAB 4: PERSONAL DETAILS */}
+        {/* TAB 5: PERSONAL DETAILS */}
         {activeTab === "profile" && (
           <div className="bg-white border border-gray-100 rounded-2xl p-6 sm:p-8 shadow-sm max-w-2xl space-y-6">
             <div className="flex items-center gap-5">
@@ -456,7 +729,9 @@ export default function CustomerDashboard() {
                 <p className="text-gray-400 font-semibold flex items-center gap-1.5">
                   <User size={14} /> Contact Number
                 </p>
-                <p className="font-bold text-slate-800">{customer?.mobile_no || customer?.phone || "N/A"}</p>
+                <p className="font-bold text-slate-800">
+                  {customer?.mobile_no || customer?.phone || "N/A"}
+                </p>
               </div>
 
               <div className="p-4 bg-gray-50 rounded-xl space-y-1 sm:col-span-2">
@@ -472,8 +747,129 @@ export default function CustomerDashboard() {
             </button>
           </div>
         )}
-
       </div>
+
+      {/* INLINE REVIEW MODAL */}
+      {reviewTarget && customer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-2xl w-full max-w-md overflow-hidden">
+            {/* Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+              <h3 className="font-serif font-bold text-lg text-slate-900">
+                {reviewTarget.rating ? "Update Your Review" : "Rate & Review Artwork"}
+              </h3>
+              <button
+                type="button"
+                onClick={closeReviewModal}
+                className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition"
+                aria-label="Close modal"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Body */}
+            <form onSubmit={handleReviewSubmit} className="p-6 space-y-5">
+              <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <img
+                  src={
+                    reviewTarget.artworkImage ||
+                    "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"
+                  }
+                  alt={reviewTarget.artworkTitle}
+                  className="w-14 h-14 rounded-lg object-cover bg-gray-200 shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-purple-600 uppercase tracking-wider">
+                    Purchased Artwork
+                  </p>
+                  <p className="text-sm font-bold text-slate-900 truncate">
+                    {reviewTarget.artworkTitle}
+                  </p>
+                </div>
+              </div>
+
+              {/* 5-Star Picker */}
+              <div className="text-center space-y-2">
+                <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider">
+                  How would you rate it?
+                </label>
+                <div
+                  className="flex items-center justify-center gap-2"
+                  onMouseLeave={() => setHoveredStar(0)}
+                >
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setRating(star)}
+                      onMouseEnter={() => setHoveredStar(star)}
+                      className="p-1 transition-transform hover:scale-115 focus:outline-none"
+                      aria-label={`Rate ${star} star${star > 1 ? "s" : ""}`}
+                    >
+                      <Star
+                        size={32}
+                        className={
+                          star <= activeStar
+                            ? "fill-amber-400 text-amber-400"
+                            : "text-gray-300"
+                        }
+                      />
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs font-semibold text-amber-600 h-4">
+                  {activeStar > 0 ? ratingLabels[activeStar] : ""}
+                </p>
+              </div>
+
+              {/* Comment Box */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  Your Comment
+                </label>
+                <textarea
+                  rows={4}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  placeholder="Share what you liked about the artwork, colors, quality, or delivery..."
+                  className="w-full rounded-xl border border-gray-200 p-3 text-sm text-slate-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500 resize-none"
+                  required
+                />
+              </div>
+
+              {reviewError && (
+                <p className="text-xs font-medium text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+                  {reviewError}
+                </p>
+              )}
+
+              {/* Actions */}
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={closeReviewModal}
+                  className="px-4 py-2.5 rounded-full text-xs font-bold text-gray-600 hover:bg-gray-100 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingReview}
+                  className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-5 py-2.5 rounded-full text-xs font-bold transition shadow-md shadow-purple-200 disabled:opacity-50"
+                >
+                  {submittingReview && <Loader2 size={14} className="animate-spin" />}
+                  {submittingReview
+                    ? "Saving..."
+                    : reviewTarget.rating
+                    ? "Update Review"
+                    : "Submit Review"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
