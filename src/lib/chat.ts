@@ -89,7 +89,7 @@ export async function getCurrentChatUser(): Promise<CurrentChatUser | null> {
   // 2. Check customer table by auth_id
   let { data: customer } = await supabase
     .from("customer")
-    .select("customer_id, first_name, last_name")
+    .select("customer_id, first_name, last_name, profile_image")
     .eq("auth_id", user.id)
     .maybeSingle();
 
@@ -97,7 +97,7 @@ export async function getCurrentChatUser(): Promise<CurrentChatUser | null> {
   if (!customer && user.email) {
     const { data: byEmail } = await supabase
       .from("customer")
-      .select("customer_id, first_name, last_name")
+      .select("customer_id, first_name, last_name, profile_image")
       .eq("email", user.email)
       .limit(1);
 
@@ -116,7 +116,7 @@ export async function getCurrentChatUser(): Promise<CurrentChatUser | null> {
       role: "customer",
       profileId: Number(customer.customer_id),
       displayName: buildFullName(customer.first_name, customer.last_name, "Customer"),
-      avatarUrl: null,
+      avatarUrl: customer.profile_image || null,
     };
   }
 
@@ -285,7 +285,8 @@ export async function fetchConversations(
       customer:customer (
         customer_id,
         first_name,
-        last_name
+        last_name,
+        profile_image
       ),
       artist:artist!conversations_artist_id_fkey (
         artist_id,
@@ -366,6 +367,7 @@ export async function fetchConversations(
       customer_id?: number;
       first_name?: string;
       last_name?: string;
+      profile_image?: string;
     }>(row.customer);
 
     let otherParty;
@@ -400,7 +402,7 @@ export async function fetchConversations(
           customerObj?.last_name,
           "Customer"
         ),
-        avatarUrl: null,
+        avatarUrl: customerObj?.profile_image || null,
       };
     }
 

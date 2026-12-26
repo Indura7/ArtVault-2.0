@@ -32,6 +32,9 @@ export default function WorkshopDetailPage({ params }: { params: Promise<{ id: s
   const resolvedParams = use(params);
   const [workshop, setWorkshop] = useState<WorkshopDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isArtistAccount, setIsArtistAccount] = useState(false);
+  const [isAlreadyRegistered, setIsAlreadyRegistered] = useState(false);
+  const [checkingEnrollment, setCheckingEnrollment] = useState(true);
 
   useEffect(() => {
     async function fetchWorkshopDetail() {
@@ -43,7 +46,45 @@ export default function WorkshopDetailPage({ params }: { params: Promise<{ id: s
 
       if (!error && data) {
         setWorkshop(data);
+
+        // Check whether current user is an artist or already enrolled customer
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (user) {
+          let { data: customer } = await supabase
+            .from('customer')
+            .select('customer_id')
+            .eq('auth_id', user.id)
+            .maybeSingle();
+
+          if (!customer && user.email) {
+            const { data: byEmail } = await supabase
+              .from('customer')
+              .select('customer_id')
+              .eq('email', user.email)
+              .limit(1);
+            if (byEmail && byEmail.length > 0) customer = byEmail[0];
+          }
+
+          if (!customer) {
+            setIsArtistAccount(true);
+          } else {
+            const { data: enrollment } = await supabase
+              .from('customer_workshop')
+              .select('status')
+              .eq('customer_id', customer.customer_id)
+              .eq('workshop_id', data.workshop_id)
+              .maybeSingle();
+
+            if (enrollment && enrollment.status !== 'Cancelled') {
+              setIsAlreadyRegistered(true);
+            }
+          }
+        }
       }
+      setCheckingEnrollment(false);
       setLoading(false);
     }
 
@@ -176,11 +217,50 @@ export default function WorkshopDetailPage({ params }: { params: Promise<{ id: s
             
             {/* LINKED BUTTON */}
             <div className="space-y-3">
-              <Link href={`/checkout/workshop/${workshop.workshop_id}`} className="block">
-                <button className="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 rounded-xl shadow-md transition cursor-pointer">
-                  RESERVE YOUR SPOT 
+              {checkingEnrollment ? (
+                <button
+                  disabled
+                  className="w-full bg-gray-200 text-gray-400 font-bold py-3 rounded-xl text-center block animate-pulse"
+                >
+                  Checking...
                 </button>
-              </Link>
+              ) : isArtistAccount ? (
+                <button
+                  disabled
+                  className="w-full bg-gray-300 text-gray-500 font-bold py-3 rounded-xl cursor-not-allowed uppercase text-center block"
+                >
+                  Artists Cannot Reserve
+                </button>
+              ) : isAlreadyRegistered ? (
+                <div className="space-y-2">
+                  <button
+                    disabled
+                    className="w-full bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold py-3 rounded-xl cursor-not-allowed uppercase text-center flex items-center justify-center gap-2"
+                  >
+                    <CheckCircle className="w-4 h-4" />
+                    Already Registered
+                  </button>
+                  <Link
+                    href="/customer-dashboard"
+                    className="block text-center text-xs font-semibold text-purple-600 hover:underline"
+                  >
+                    Manage in Enrolled Workshops
+                  </Link>
+                </div>
+              ) : (workshop.seats_left ?? 0) <= 0 ? (
+                <button
+                  disabled
+                  className="w-full bg-gray-300 text-gray-500 font-bold py-3 rounded-xl cursor-not-allowed uppercase text-center block"
+                >
+                  Sold Out
+                </button>
+              ) : (
+                <Link href={`/checkout/workshop/${workshop.workshop_id}`} className="block">
+                  <button className="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 rounded-xl shadow-md transition cursor-pointer uppercase">
+                    RESERVE YOUR SPOT
+                  </button>
+                </Link>
+              )}
 
               {(workshop.artist?.artist_id ?? workshop.artist_id) && (
                 <MessageArtistButton

@@ -16,8 +16,37 @@ import {
   Package,
   Trash2,
   Loader2,
-  MessageCircle
+  MessageCircle,
+  Calendar,
+  X,
+  AlertCircle
 } from "lucide-react";
+
+interface WorkshopEnrollment {
+  customer_id: number;
+  workshop_id: number;
+  registration_date?: string | null;
+  attendee_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  requirements?: string | null;
+  status?: string | null;
+  cancellation_reason?: string | null;
+  cancelled_at?: string | null;
+  workshop?: {
+    workshop_id: number;
+    title?: string | null;
+    image_url?: string | null;
+    date?: string | null;
+    venue?: string | null;
+    category?: string | null;
+    seats_left?: number | null;
+    artist?: {
+      first_name?: string | null;
+      last_name?: string | null;
+    } | null;
+  } | null;
+}
 
 export default function CustomerDashboard() {
   const router = useRouter();
@@ -29,6 +58,13 @@ export default function CustomerDashboard() {
   const [wishlist, setWishlist] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [workshops, setWorkshops] = useState<any[]>([]);
+
+  // Cancel workshop reservation modal state
+  const [cancellingEnrollment, setCancellingEnrollment] =
+    useState<WorkshopEnrollment | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
 
   // Fetch logged-in customer's details, orders, and wishlist items on load
   useEffect(() => {
@@ -142,6 +178,46 @@ export default function CustomerDashboard() {
         if (!ordersError && ordersData) {
           setOrders(ordersData);
         }
+
+        // 5. Fetch Enrolled Workshops from public.customer_workshop
+        const { data: enrollmentsData, error: enrollmentsError } = await supabase
+          .from("customer_workshop")
+          .select(`
+            customer_id,
+            workshop_id,
+            registration_date,
+            attendee_name,
+            email,
+            phone,
+            requirements,
+            status,
+            cancellation_reason,
+            cancelled_at,
+            workshop (
+              workshop_id,
+              title,
+              image_url,
+              date,
+              venue,
+              category,
+              seats_left,
+              artist (
+                first_name,
+                last_name
+              )
+            )
+          `)
+          .eq("customer_id", customerData.customer_id)
+          .order("registration_date", { ascending: false });
+
+        if (enrollmentsError) {
+          console.error(
+            "Error fetching enrolled workshops:",
+            enrollmentsError.message || enrollmentsError
+          );
+        } else if (enrollmentsData) {
+          setWorkshops(enrollmentsData);
+        }
       }
 
       setLoading(false);
@@ -162,6 +238,88 @@ export default function CustomerDashboard() {
     } else {
       console.error("Error removing item:", error.message || error);
     }
+  };
+
+  // Cancel workshop reservation with required reason
+  const handleConfirmCancelWorkshop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancellingEnrollment || !customer || isCancelling) return;
+
+    const trimmedReason = cancelReason.trim();
+    if (!trimmedReason) {
+      setCancelError("Please provide a reason for cancelling your reservation.");
+      return;
+    }
+
+    setIsCancelling(true);
+    setCancelError(null);
+
+    const cancelledAt = new Date().toISOString();
+    const { error } = await supabase
+      .from("customer_workshop")
+      .update({
+        status: "Cancelled",
+        cancellation_reason: trimmedReason,
+        cancelled_at: cancelledAt,
+      })
+      .eq("customer_id", customer.customer_id)
+      .eq("workshop_id", cancellingEnrollment.workshop_id);
+
+    if (error) {
+      setCancelError(error.message || "Failed to cancel reservation.");
+      setIsCancelling(false);
+      return;
+    }
+
+    // Update UI immediately
+    setWorkshops((prev) =>
+      prev.map((item) =>
+        item.workshop_id === cancellingEnrollment.workshop_id
+          ? {
+              ...item,
+              status: "Cancelled",
+              cancellation_reason: trimmedReason,
+              cancelled_at: cancelledAt,
+            }
+          : item
+      )
+    );
+
+    // Send cancellation confirmation email (non-blocking)
+    try {
+      const ws = cancellingEnrollment.workshop;
+      const recipientEmail = cancellingEnrollment.email || customer.email;
+      if (recipientEmail) {
+        const workshopUrl =
+          typeof window !== "undefined"
+            ? `${window.location.origin}/workshops/${cancellingEnrollment.workshop_id}`
+            : undefined;
+
+        await fetch("/api/email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "workshop_reservation_cancelled",
+            recipientEmail,
+            recipientName:
+              cancellingEnrollment.attendee_name ||
+              `${customer.first_name || ""} ${customer.last_name || ""}`.trim(),
+            itemTitle: ws?.title || "ArtVault Workshop",
+            itemLink: workshopUrl,
+            workshopDate: ws?.date || undefined,
+            workshopVenue: ws?.venue || "ArtVault Studio",
+            cancellationReason: trimmedReason,
+          }),
+        });
+      }
+    } catch (emailErr) {
+      console.warn("Cancellation email could not be sent:", emailErr);
+    }
+
+    setIsCancelling(false);
+    setCancellingEnrollment(null);
+    setCancelReason("");
+    setCancelError(null);
   };
 
   if (loading) {
@@ -241,7 +399,9 @@ export default function CustomerDashboard() {
             </div>
             <div>
               <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">My Workshops</p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-0.5">{workshops.length}</h3>
+              <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
+                {workshops.filter((w) => w.status !== "Cancelled").length}
+              </h3>
             </div>
           </div>
 
@@ -362,16 +522,121 @@ export default function CustomerDashboard() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {workshops.length === 0 ? (
               <div className="col-span-full py-12 text-center bg-white border border-dashed border-gray-200 rounded-2xl">
-                <p className="text-sm text-gray-500">You haven't enrolled in any workshops yet.</p>
+                <p className="text-sm text-gray-500">
+                  You haven&apos;t enrolled in any workshops yet.
+                </p>
+                <Link
+                  href="/workshops"
+                  className="mt-3 inline-block text-xs font-bold text-purple-600 hover:underline"
+                >
+                  Browse Workshops
+                </Link>
               </div>
             ) : (
-              workshops.map((ws) => (
-                <div key={ws.id} className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm">
-                  <div className="p-5">
-                    <h3 className="font-serif font-bold text-base text-slate-900">{ws.title}</h3>
+              workshops.map((enrollment) => {
+                const ws = enrollment.workshop;
+                const isCancelled = enrollment.status === "Cancelled";
+                const instructorName = ws?.artist
+                  ? `${ws.artist.first_name || ""} ${ws.artist.last_name || ""}`.trim()
+                  : null;
+
+                return (
+                  <div
+                    key={enrollment.workshop_id}
+                    className={`bg-white border rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group flex flex-col ${
+                      isCancelled ? "border-red-100 opacity-90" : "border-gray-100"
+                    }`}
+                  >
+                    <div className="relative h-48 w-full bg-gray-100 overflow-hidden">
+                      <img
+                        src={
+                          ws?.image_url ||
+                          "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"
+                        }
+                        alt={ws?.title || "Workshop"}
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                      />
+                      <span
+                        className={`absolute top-3 left-3 text-[10px] font-bold text-white px-2.5 py-0.5 rounded-full uppercase tracking-wider ${
+                          isCancelled ? "bg-red-500" : "bg-emerald-600"
+                        }`}
+                      >
+                        {isCancelled ? "Cancelled" : "Confirmed"}
+                      </span>
+                    </div>
+
+                    <div className="p-5 space-y-3 flex-1 flex flex-col justify-between">
+                      <div className="space-y-1.5">
+                        <h3 className="font-serif font-bold text-base text-slate-900 truncate">
+                          {ws?.title || `Workshop #${enrollment.workshop_id}`}
+                        </h3>
+                        {instructorName && (
+                          <p className="text-xs text-gray-500">By {instructorName}</p>
+                        )}
+                        <div className="text-xs text-gray-500 space-y-1 pt-1">
+                          <p className="flex items-center gap-1.5">
+                            <Calendar size={12} className="text-purple-600 shrink-0" />
+                            <span>
+                              {ws?.date
+                                ? new Date(ws.date).toLocaleDateString("en-US", {
+                                    month: "short",
+                                    day: "numeric",
+                                    year: "numeric",
+                                  })
+                                : "TBA"}
+                            </span>
+                          </p>
+                          {ws?.venue && (
+                            <p className="flex items-center gap-1.5 truncate">
+                              <MapPin size={12} className="text-purple-600 shrink-0" />
+                              <span className="truncate">{ws.venue}</span>
+                            </p>
+                          )}
+                          {enrollment.registration_date && (
+                            <p className="text-[11px] text-gray-400">
+                              Registered:{" "}
+                              {new Date(
+                                enrollment.registration_date
+                              ).toLocaleDateString()}
+                            </p>
+                          )}
+                        </div>
+
+                        {isCancelled && enrollment.cancellation_reason && (
+                          <div className="mt-2 p-2.5 rounded-xl bg-red-50 border border-red-100 text-[11px] text-red-700 space-y-0.5">
+                            <p className="font-bold uppercase tracking-wider text-[10px]">
+                              Cancellation Reason
+                            </p>
+                            <p>{enrollment.cancellation_reason}</p>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pt-3 border-t border-gray-100 flex items-center gap-2">
+                        <Link
+                          href={`/workshops/${enrollment.workshop_id}`}
+                          className="flex-1 text-center px-3 py-2 rounded-full text-xs font-bold border border-purple-200 text-purple-600 hover:bg-purple-50 transition"
+                        >
+                          View Workshop
+                        </Link>
+                        {!isCancelled && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancellingEnrollment(enrollment);
+                              setCancelReason("");
+                              setCancelError(null);
+                            }}
+                            className="flex-1 text-center px-3 py-2 rounded-full text-xs font-bold border border-red-200 text-red-600 hover:bg-red-50 transition cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
@@ -483,6 +748,93 @@ export default function CustomerDashboard() {
         )}
 
       </div>
+
+      {/* Cancel Workshop Reservation Modal */}
+      {cancellingEnrollment && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-4"
+          onClick={() => {
+            if (!isCancelling) setCancellingEnrollment(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cancel workshop reservation"
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Cancel Reservation
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {cancellingEnrollment.workshop?.title || "Workshop"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancellingEnrollment(null)}
+                disabled={isCancelling}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {cancelError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                <AlertCircle size={15} className="shrink-0" />
+                <span>{cancelError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmCancelWorkshop} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Reason for Cancellation *
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="Let us know why you're cancelling your seat..."
+                  disabled={isCancelling}
+                  className="w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-800 focus:outline-none focus:border-red-400 resize-none disabled:opacity-50"
+                />
+              </div>
+
+              <div className="flex items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCancellingEnrollment(null)}
+                  disabled={isCancelling}
+                  className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold uppercase tracking-wider hover:bg-slate-50 transition cursor-pointer disabled:opacity-50"
+                >
+                  Keep Reservation
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCancelling || !cancelReason.trim()}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {isCancelling ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      Cancelling...
+                    </>
+                  ) : (
+                    "Confirm Cancel"
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
