@@ -509,7 +509,7 @@ export default function RegisterPage() {
                     Terms of Service
                   </Link>{" "}
                   and{" "}
-                  <Link href="/privacy" className="text-blue-600 font-semibold hover:underline">
+                  <Link href="/terms/privacy" className="text-blue-600 font-semibold hover:underline">
                     Privacy Policy
                   </Link>
                   .
