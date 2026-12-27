@@ -168,9 +168,9 @@ export default async function ArtworkDetailPage({ params }: PageProps) {
             More Works by {artwork.artist?.first_name || "this Artist"}
           </h3>
           
-          <div className="flex overflow-x-auto gap-6 pb-6 snap-x snap-mandatory hide-scrollbar">
+          <div className="columns-1 sm:columns-2 lg:columns-3   ">
             {relatedArtworks.map((art) => (
-              <div key={art.art_id} className="flex-none w-[280px] snap-start">
+              <div key={art.art_id} className="flex-none w-[350px] snap-start p-3 break-inside-avoid">
 
                 <Link href={`/artworks/${art.art_id}`}>
                 <ArtworkCard artwork={art} />
@@ -187,9 +187,9 @@ export default async function ArtworkDetailPage({ params }: PageProps) {
             More in {artwork.medium?.medium_name || "this Category"}
           </h3>
           
-          <div className="flex overflow-x-auto gap-6 pb-6 snap-x snap-mandatory hide-scrollbar">
+          <div className="columns-1 sm:columns-2 lg:columns-3">
             {categoryArtworks.map((art) => (
-              <div key={art.art_id} className="flex-none w-[280px] snap-start">
+              <div key={art.art_id} className="flex-none w-[350px] snap-start p-3 break-inside-avoid">
                 
                 <Link href={`/artworks/${art.art_id}`}>
                   <ArtworkCard artwork={art} />
