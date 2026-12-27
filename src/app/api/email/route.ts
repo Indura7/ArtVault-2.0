@@ -267,7 +267,7 @@ export async function POST(request: Request) {
 
     const priceBlock =
       price !== undefined && price !== null && price !== ''
-        ? `<p style="font-size:18px;font-weight:bold;color:#1e293b;margin:12px 0;">Price: $${Number(price).toFixed(2)}</p>`
+        ? `<p style="font-size:18px;font-weight:bold;color:#1e293b;margin:12px 0;">Price: Rs ${Number(price).toFixed(2)}</p>`
         : '';
 
     if (type === 'artwork_approved') {
