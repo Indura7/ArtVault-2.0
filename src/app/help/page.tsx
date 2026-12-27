@@ -309,10 +309,10 @@ export default function HelpCenterPage() {
                 Have an account, payment, or order dispute issue? Send us a message directly.
               </p>
               <a
-                href="mailto:artvault4official@gmail.com"
+                href="mailto:artvaultofficial@gmail.com"
                 className="inline-block px-6 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-full uppercase tracking-wider transition shadow-md shadow-purple-200"
               >
-                artvault4official@gmail.com
+                artvaultofficial@gmail.com
               </a>
             </div>
 
