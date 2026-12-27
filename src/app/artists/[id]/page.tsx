@@ -127,7 +127,8 @@ export default function IndividualArtistDetailPage(props: PageProps) {
           const { data, error } = await supabase
             .from('artwork')
             .select('*')
-            .eq('artist_id', targetId);
+            .eq('artist_id', targetId)
+            .in('status', ['Approved', 'Sold']);
 
           if (error) {
             console.warn('[artwork lookup] eq(artist_id) failed:', error.message);

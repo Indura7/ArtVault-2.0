@@ -46,7 +46,8 @@ export default async function ArtworkDetailPage({ params }: PageProps) {
     `)
     .eq("artist_id", artwork.artist_id)
     .neq("art_id", artwork.art_id) // Exclude the current artwork
-    .limit(6);
+    .limit(6)
+    .in('status', ['Approved', 'Sold']);
 
     const { data: categoryArtworks } = await supabase
     .from("artwork")
@@ -59,7 +60,8 @@ export default async function ArtworkDetailPage({ params }: PageProps) {
     `)
     .eq("medium_id", artwork.medium_id) // Make sure 'medium_id' matches your DB column name!
     .neq("art_id", artwork.art_id)
-    .limit(6);
+    .limit(6)
+    .in('status', ['Approved', 'Sold']);
 
   return (
     
