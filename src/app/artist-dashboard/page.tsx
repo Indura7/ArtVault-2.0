@@ -25,7 +25,38 @@ import {
   X,
   Loader2,
   AlertCircle,
+  Package,
 } from "lucide-react";
+
+interface ArtistOrder {
+  order_id: number;
+  art_id: number;
+  customer_id: number;
+  order_date?: string | null;
+  total_amount?: number | null;
+  status?: string | null;
+  buyer_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
+  artwork?: {
+    art_id: number;
+    title?: string | null;
+    image_path?: string | null;
+    price?: number | null;
+    artist_id?: number | null;
+  } | null;
+  customer?: {
+    first_name?: string | null;
+    last_name?: string | null;
+    email?: string | null;
+  } | null;
+  courier_name?: string | null;
+  tracking_number?: string | null;
+  shipped_at?: string | null;
+}
 
 interface ArtistDispute {
   id: string;
@@ -66,9 +97,10 @@ interface ArtistDispute {
 
 export default function ArtistDashboard() {
   // State for switching between 'artworks', 'workshops', and 'disputes' tabs
-  const [activeTab, setActiveTab] = useState<"artworks" | "workshops" | "disputes">("artworks");
+  const [activeTab, setActiveTab] = useState<"artworks" | "workshops" | "orders" | "disputes">("artworks");
   const [artistProfile, setArtistProfile] = useState<{ firstName: string, lastName: string, avatarUrl: string | null } | null>(null);
   const [artworks, setArtworks] = useState<any[]>([]);
+  const [orders, setOrders] = useState<ArtistOrder[]>([]);
   const [workshops, setWorkshops] = useState<any[]>([]);
   const [disputes, setDisputes] = useState<ArtistDispute[]>([]);
   const [reviewingDispute, setReviewingDispute] = useState<ArtistDispute | null>(null);
@@ -78,6 +110,13 @@ export default function ArtistDashboard() {
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [activeUserId, setActiveUserId] = useState<number | null>(null);
+
+  const [selectedOrder, setSelectedOrder] = useState<ArtistOrder | null>(null);
+  const [courierName, setCourierName] = useState("");
+  const [trackingNumber, setTrackingNumber] = useState("");
+  const [isShipping, setIsShipping] = useState(false);
+  const [shippingError, setShippingError] = useState<string | null>(null);
+
   const totalArtworks = artworks.length;
   const approvedArtworks = artworks.filter(art => art.status === 'Approved').length;
   const pendingApprovals = artworks.filter(art => art.status === 'Pending').length;
@@ -128,6 +167,35 @@ export default function ArtistDashboard() {
           setArtworks(artData);
         } else if (error) {
           console.error("Error fetching artworks:", error);
+        }
+
+        // Fetch successful orders for this artist's artworks
+        const artistArtIds = (artData || []).map((a) => a.art_id);
+
+        const { data: ordersData, error: ordersError } = await supabase
+          .from("orders")
+          .select(`
+            *,
+            artwork:art_id (
+              art_id,
+              title,
+              image_path,
+              price,
+              artist_id
+            ),
+            customer:customer_id (
+              first_name,
+              last_name,
+              email
+            )
+          `)
+          .in("art_id", artistArtIds)
+          .order("order_date", { ascending: false });
+
+        if (!ordersError && ordersData) {
+          setOrders(ordersData as ArtistOrder[]);
+        } else if (ordersError) {
+          console.error("Error fetching orders:", ordersError);
         }
 
         // 4. Fetch disputes for this artist
@@ -253,6 +321,80 @@ export default function ArtistDashboard() {
     setReviewingDispute(null);
     setReviewReason("");
     setReviewError(null);
+  };
+
+  const handleMarkAsShipped = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrder || isShipping) return;
+
+    setIsShipping(true);
+    setShippingError(null);
+    const shippedAt = new Date().toISOString();
+
+    const { error } = await supabase
+      .from("orders")
+      .update({
+        status: "Shipped",
+        courier_name: courierName.trim() || null,
+        tracking_number: trackingNumber.trim() || null,
+        shipped_at: shippedAt,
+      })
+      .eq("order_id", selectedOrder.order_id);
+
+    if (error) {
+      setShippingError(error.message || "Failed to mark order as shipped.");
+      setIsShipping(false);
+      return;
+    }
+
+    // Update UI state immediately
+    const updatedOrder: ArtistOrder = {
+      ...selectedOrder,
+      status: "Shipped",
+      courier_name: courierName.trim() || null,
+      tracking_number: trackingNumber.trim() || null,
+      shipped_at: shippedAt,
+    };
+
+    setOrders((prev) =>
+      prev.map((o) => (o.order_id === selectedOrder.order_id ? updatedOrder : o))
+    );
+    setSelectedOrder(updatedOrder);
+
+    // Notify buyer by email (non-blocking)
+    try {
+      const custEmail = selectedOrder.email || selectedOrder.customer?.email;
+      if (custEmail) {
+        const custName =
+          selectedOrder.buyer_name ||
+          `${selectedOrder.customer?.first_name || ""} ${
+            selectedOrder.customer?.last_name || ""
+          }`.trim() ||
+          "Customer";
+
+        await fetch("/api/email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "order_shipped",
+            recipientEmail: custEmail,
+            recipientName: custName,
+            itemTitle: selectedOrder.artwork?.title || "Artwork",
+            orderId: selectedOrder.order_id,
+            courierName: courierName.trim() || undefined,
+            trackingNumber: trackingNumber.trim() || undefined,
+            itemLink:
+              typeof window !== "undefined"
+                ? `${window.location.origin}/customer-dashboard`
+                : undefined,
+          }),
+        });
+      }
+    } catch (emailErr) {
+      console.warn("Shipping email could not be sent:", emailErr);
+    }
+
+    setIsShipping(false);
   };
 
 
@@ -397,6 +539,22 @@ export default function ArtistDashboard() {
             
             My Artworks ({artworks.length})
           </button>
+
+          <button
+            onClick={() => setActiveTab("orders")}
+            className={`pb-3 text-sm font-bold border-b-2 transition flex items-center gap-2 ${
+              activeTab === "orders"
+                ? "border-purple-600 text-purple-600"
+                : "border-transparent text-gray-400 hover:text-gray-600"
+            }`}
+          >
+            <span>Orders ({orders.length})</span>
+            {orders.length > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                {orders.length} paid
+              </span>
+            )}
+          </button>
           
           <button
             onClick={() => setActiveTab("workshops")}
@@ -462,6 +620,110 @@ export default function ArtistDashboard() {
                   </div>
                 </div>
               ))
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: ORDERS */}
+        {activeTab === "orders" && (
+          <div className="space-y-4">
+            {isLoading ? (
+              <p className="text-gray-500 font-semibold">Loading your orders...</p>
+            ) : orders.length === 0 ? (
+              <div className="bg-white border border-dashed border-gray-200 rounded-2xl p-12 text-center space-y-2">
+                <Package className="w-8 h-8 text-gray-300 mx-auto" />
+                <p className="text-sm font-semibold text-gray-600">
+                  No paid orders yet
+                </p>
+                <p className="text-xs text-gray-400">
+                  When a customer successfully pays for one of your artworks, it will appear here.
+                </p>
+              </div>
+            ) : (
+              orders.map((order) => {
+                const custName =
+                  order.buyer_name ||
+                  `${order.customer?.first_name || ""} ${
+                    order.customer?.last_name || ""
+                  }`.trim() ||
+                  "Customer";
+
+                return (
+                  <div
+                    key={order.order_id}
+                    onClick={() => {
+                      setSelectedOrder(order);
+                      setCourierName(order.courier_name || "");
+                      setTrackingNumber(order.tracking_number || "");
+                      setShippingError(null);
+                    }}
+                    className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm hover:shadow-md hover:border-purple-200 transition flex flex-col md:flex-row gap-5 items-start cursor-pointer"
+                  >
+                    <img
+                      src={
+                        order.artwork?.image_path ||
+                        "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"
+                      }
+                      alt={order.artwork?.title || "Artwork"}
+                      className="w-full md:w-28 h-28 rounded-xl object-cover shrink-0 bg-gray-100"
+                    />
+
+                    <div className="flex-1 space-y-2 min-w-0">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h3 className="font-serif font-bold text-lg text-slate-900">
+                            {order.artwork?.title || `Artwork #${order.art_id}`}
+                          </h3>
+                          <p className="text-xs text-gray-500">
+                            Order #{order.order_id} · LKR{" "}
+                            {Number(
+                              order.total_amount ?? order.artwork?.price ?? 0
+                            ).toLocaleString()}{" "}
+                            ·{" "}
+                            {order.order_date
+                              ? new Date(order.order_date).toLocaleDateString()
+                              : "Recent"}
+                          </p>
+                        </div>
+
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                            (order.status || "").toLowerCase() === "shipped"
+                              ? "bg-blue-100 text-blue-800 border-blue-200"
+                              : "bg-emerald-100 text-emerald-800 border-emerald-200"
+                          }`}
+                        >
+                          {order.status || "Paid"}
+                        </span>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-gray-50 border border-gray-100 text-xs text-gray-600 space-y-1">
+                        <p>
+                          <span className="font-semibold text-slate-800">Buyer:</span>{" "}
+                          {custName}
+                          {order.email || order.customer?.email
+                            ? ` (${order.email || order.customer?.email})`
+                            : ""}
+                        </p>
+                        {order.phone && (
+                          <p>
+                            <span className="font-semibold text-slate-800">Phone:</span>{" "}
+                            {order.phone}
+                          </p>
+                        )}
+                        {(order.address || order.city) && (
+                          <p>
+                            <span className="font-semibold text-slate-800">Shipping:</span>{" "}
+                            {[order.address, order.city, order.postal_code]
+                              .filter(Boolean)
+                              .join(", ")}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
             )}
           </div>
         )}
@@ -638,6 +900,7 @@ export default function ArtistDashboard() {
         )}
       </div>
 
+      
       {/* Artist Dispute Review Modal */}
       {reviewingDispute && (
         <div
@@ -733,6 +996,168 @@ export default function ArtistDashboard() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Order Details & Mark as Shipped Modal */}
+      {selectedOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-[3px] p-4"
+          onClick={() => {
+            if (!isShipping) setSelectedOrder(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-5 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900">
+                  
+
+                   {selectedOrder.artwork?.title || `Artwork #${selectedOrder.art_id}`} · LKR{" "}
+                  {Number(
+                    selectedOrder.total_amount ?? selectedOrder.artwork?.price ?? 0
+                  ).toLocaleString()}
+                </h2>
+
+                <p className="text-sm text-slate-500 mt-0.5">
+                 Order #{selectedOrder.order_id}
+                </p>
+
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                disabled={isShipping}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Customer & Shipping Info */}
+            <div className="p-4 rounded-xl bg-gray-50 border border-gray-100 text-sm space-y-1.5 text-slate-700">
+              <p className="font-bold text-slate-900 uppercase tracking-wider text-xs mb-1">
+                Customer & Shipping Details
+              </p>
+              <p>
+                <strong>Buyer:</strong>{" "}
+                {selectedOrder.buyer_name ||
+                  `${selectedOrder.customer?.first_name || ""} ${
+                    selectedOrder.customer?.last_name || ""
+                  }`.trim() ||
+                  "Customer"}
+              </p>
+              <p>
+                <strong>Email:</strong>{" "}
+                {selectedOrder.email || selectedOrder.customer?.email || "Not provided"}
+              </p>
+              <p>
+                <strong>Phone:</strong> {selectedOrder.phone || "Not provided"}
+              </p>
+              <p>
+                <strong>Address:</strong>{" "}
+                {[selectedOrder.address, selectedOrder.city, selectedOrder.postal_code]
+                  .filter(Boolean)
+                  .join(", ") || "Not provided"}
+              </p>
+            </div>
+
+            {shippingError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
+                <AlertCircle size={16} className="shrink-0" />
+                <span>{shippingError}</span>
+              </div>
+            )}
+
+            {/* Shipping Action or Already Shipped View */}
+            {(selectedOrder.status || "").toLowerCase() === "shipped" ? (
+              <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-sm text-blue-900 space-y-1.5">
+                <p className="font-bold flex items-center gap-1.5 text-base">
+                  <CheckCircle size={18} className="text-blue-600" />
+                  Order Marked as Shipped
+                </p>
+                {selectedOrder.courier_name && (
+                  <p>
+                    <strong>Courier:</strong> {selectedOrder.courier_name}
+                  </p>
+                )}
+                {selectedOrder.tracking_number && (
+                  <p>
+                    <strong>Tracking No:</strong> {selectedOrder.tracking_number}
+                  </p>
+                )}
+                {selectedOrder.shipped_at && (
+                  <p>
+                    <strong>Shipped At:</strong>{" "}
+                    {new Date(selectedOrder.shipped_at).toLocaleString()}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <form onSubmit={handleMarkAsShipped} className="space-y-4">
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-700 mb-1">
+                      Courier Service
+                    </label>
+                    <input
+                      type="text"
+                      value={courierName}
+                      onChange={(e) => setCourierName(e.target.value)}
+                      placeholder="e.g. PromptXpress, Domex, Sri Lanka Post"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-base text-slate-800 focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-700 mb-1">
+                      Tracking Number 
+                    </label>
+                    <input
+                      type="text"
+                      value={trackingNumber}
+                      onChange={(e) => setTrackingNumber(e.target.value)}
+                      placeholder="e.g. PX-123456789"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-base text-slate-800 focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOrder(null)}
+                    disabled={isShipping}
+                    className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 text-slate-700 text-sm font-bold uppercase tracking-wider hover:bg-slate-50 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isShipping}
+                    className="flex-1 py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {isShipping ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" />
+                        Updating...
+                      </>
+                    ) : (
+                      <>
+                        <Package size={16} />
+                        Mark as Shipped
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}
