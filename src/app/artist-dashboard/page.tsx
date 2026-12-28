@@ -56,6 +56,7 @@ interface ArtistOrder {
   courier_name?: string | null;
   tracking_number?: string | null;
   shipped_at?: string | null;
+  delivered_at?: string | null;
 }
 
 interface ArtistDispute {
@@ -121,6 +122,9 @@ export default function ArtistDashboard() {
   const approvedArtworks = artworks.filter(art => art.status === 'Approved').length;
   const pendingApprovals = artworks.filter(art => art.status === 'Pending').length;
   const totalWorkshops = workshops.length;
+  const ordersToShip = orders.filter(
+    (order) => (order.status || "").toLowerCase() === "paid"
+  ).length;
   const totalRevenue = artworks
   .filter((art) => art.status === 'Sold')
   .reduce((sum, art) => sum + (Number(art.price) || 0), 0);
@@ -325,7 +329,13 @@ export default function ArtistDashboard() {
 
   const handleMarkAsShipped = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedOrder || isShipping) return;
+    if (
+      !selectedOrder ||
+      isShipping ||
+      (selectedOrder.status || "").toLowerCase() === "shipped"
+    ) {
+      return;
+    }
 
     setIsShipping(true);
     setShippingError(null);
@@ -549,9 +559,9 @@ export default function ArtistDashboard() {
             }`}
           >
             <span>Orders ({orders.length})</span>
-            {orders.length > 0 && (
+            {ordersToShip > 0 && (
               <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
-                {orders.length} paid
+                {ordersToShip} to ship
               </span>
             )}
           </button>
@@ -605,17 +615,23 @@ export default function ArtistDashboard() {
                   </div>
                   <div className="p-5 space-y-3">
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-serif font-bold text-base text-slate-900 truncate">{art.title}</h3>
+                      <h3 className="font-serif font-bold text-base text-slate-900 truncate">
+                        <Link href={`/artworks/${art.art_id}`} className="hover:text-purple-600 transition">
+                          {art.title}
+                        </Link>
+                      </h3>
                       <span className="font-bold text-xs text-purple-600">LKR {art.price}</span>
                     </div>
                     <div className="flex items-center justify-between pt-2 border-t border-gray-50 text-xs text-gray-500">
                       <span className="flex items-center gap-1"><Calendar size={14} className="text-purple-600" /> {art.date_added}</span>
-                      <div className="flex gap-2">
-                        <Link href={`/artist-dashboard/edit/${art.art_id}`} className="p-1 hover:text-purple-600">
-                        <Edit3 size={15} />
-                        </Link>
-                        <button className="p-1 hover:text-rose-600"><Trash2 size={15} /></button>
-                      </div>
+                      {(art.status || "").toLowerCase() !== "sold" && (
+                        <div className="flex gap-2">
+                          <Link href={`/artist-dashboard/edit/${art.art_id}`} className="p-1 hover:text-purple-600">
+                            <Edit3 size={15} />
+                          </Link>
+                          <button className="p-1 hover:text-rose-600"><Trash2 size={15} /></button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1077,11 +1093,15 @@ export default function ArtistDashboard() {
             )}
 
             {/* Shipping Action or Already Shipped View */}
-            {(selectedOrder.status || "").toLowerCase() === "shipped" ? (
+            {["shipped", "delivered"].includes(
+              (selectedOrder.status || "").toLowerCase()
+            ) ? (
               <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-sm text-blue-900 space-y-1.5">
                 <p className="font-bold flex items-center gap-1.5 text-base">
                   <CheckCircle size={18} className="text-blue-600" />
-                  Order Marked as Shipped
+                  {(selectedOrder.status || "").toLowerCase() === "delivered"
+                    ? "Delivery Confirmed"
+                    : "Order Marked as Shipped"}
                 </p>
                 {selectedOrder.courier_name && (
                   <p>
@@ -1097,6 +1117,12 @@ export default function ArtistDashboard() {
                   <p>
                     <strong>Shipped At:</strong>{" "}
                     {new Date(selectedOrder.shipped_at).toLocaleString()}
+                  </p>
+                )}
+                {selectedOrder.delivered_at && (
+                  <p>
+                    <strong>Delivery Confirmed At:</strong>{" "}
+                    {new Date(selectedOrder.delivered_at).toLocaleString()}
                   </p>
                 )}
               </div>
@@ -1140,8 +1166,11 @@ export default function ArtistDashboard() {
                   </button>
                   <button
                     type="submit"
-                    disabled={isShipping}
-                    className="flex-1 py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                    disabled={
+                      isShipping ||
+                      (selectedOrder.status || "").toLowerCase() === "shipped"
+                    }
+                    className="flex-1 py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     {isShipping ? (
                       <>

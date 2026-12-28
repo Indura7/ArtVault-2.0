@@ -251,6 +251,7 @@ export default function CustomerDashboard() {
             courier_name,
             tracking_number,
             shipped_at,
+            delivered_at,
             artwork:artwork!fk_artwork_link (
               art_id,
               artist_id,
@@ -520,10 +521,11 @@ export default function CustomerDashboard() {
 
     setIsConfirmingDelivery(true);
     setDeliveryError(null);
+    const deliveredAt = new Date().toISOString();
 
     const { error } = await supabase
       .from("orders")
-      .update({ status: "Delivered" })
+      .update({ status: "Delivered", delivered_at: deliveredAt })
       .eq("order_id", selectedOrder.order_id);
 
     if (error) {
@@ -532,7 +534,11 @@ export default function CustomerDashboard() {
       return;
     }
 
-    const updatedOrder = { ...selectedOrder, status: "Delivered" };
+    const updatedOrder = {
+      ...selectedOrder,
+      status: "Delivered",
+      delivered_at: deliveredAt,
+    };
     setOrders((prev) =>
       prev.map((o) =>
         o.order_id === selectedOrder.order_id ? updatedOrder : o
@@ -1205,7 +1211,7 @@ export default function CustomerDashboard() {
             {(selectedOrder.status || "").toLowerCase() === "shipped" ? (
               <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-sm text-blue-900 space-y-1.5">
                 <p className="font-bold text-blue-800">
-                  🚚 Shipped! Your artwork is on the way.
+                  Awaiting Delivery — Your artwork is on the way.
                 </p>
                 {selectedOrder.courier_name && (
                   <p>
@@ -1224,13 +1230,13 @@ export default function CustomerDashboard() {
                   </p>
                 )}
               </div>
-            ) : (
+            ) : (selectedOrder.status || "").toLowerCase() !== "delivered" ? (
               <div className="p-4 rounded-xl bg-purple-50 border border-purple-200 text-sm text-purple-900">
                 <p className="font-semibold">
                   Status: {selectedOrder.status || "Paid"} — Waiting for the artist to ship your order.
                 </p>
               </div>
-            )}
+            ) : null}
 
             {/* Delivery Details */}
             <div className="p-4 rounded-xl bg-gray-50 border border-gray-100 text-sm space-y-2 text-slate-700">
@@ -1282,8 +1288,13 @@ export default function CustomerDashboard() {
             )}
 
             {(selectedOrder.status || "").toLowerCase() === "delivered" && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold text-center">
-                ✓ Delivery Confirmed — Thank you for your order!
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold text-center space-y-1">
+                <p>✓ Delivery Confirmed — Thank you for your order!</p>
+                {selectedOrder.delivered_at && (
+                  <p className="font-normal">
+                    Confirmed on: {new Date(selectedOrder.delivered_at).toLocaleString()}
+                  </p>
+                )}
               </div>
             )}
 
