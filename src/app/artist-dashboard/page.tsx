@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase"; // Adjust path to your Supabase client
 import {
@@ -13,6 +13,10 @@ import {
   Video,
   Calendar,
   Users,
+  UserCheck,
+  UserMinus,
+  ChevronDown,
+  X,
   Brush,
   SquareCheckBig,
   PiggyBank,
@@ -29,9 +33,18 @@ export default function ArtistDashboard() {
   } | null>(null);
   const [artworks, setArtworks] = useState<any[]>([]);
   const [workshops, setWorkshops] = useState<any[]>([]);
+  const [followers, setFollowers] = useState<any[]>([]);
   const [followersCount, setFollowersCount] = useState<number>(0);
+  const [followingArtists, setFollowingArtists] = useState<any[]>([]);
+  const [linkedCustomerId, setLinkedCustomerId] = useState<number | string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [activeUserId, setActiveUserId] = useState<number | null>(null);
+
+  // Dropdown states for Followers & Following
+  const [followersOpen, setFollowersOpen] = useState(false);
+  const [followingOpen, setFollowingOpen] = useState(false);
+  const followersDropdownRef = useRef<HTMLDivElement | null>(null);
+  const followingDropdownRef = useRef<HTMLDivElement | null>(null);
 
   const totalArtworks = artworks.length;
   const approvedArtworks = artworks.filter((art) => art.status === "Approved").length;
@@ -41,6 +54,21 @@ export default function ArtistDashboard() {
     .filter((art) => art.status === "Sold")
     .reduce((sum, art) => sum + (Number(art.price) || 0), 0);
   const totalAssetValue = artworks.reduce((sum, art) => sum + (Number(art.price) || 0), 0);
+
+  // Close dropdowns when clicking outside
+  useEffect(() => {
+    function handleOutsideClick(e: MouseEvent) {
+      const target = e.target as Node;
+      if (followersDropdownRef.current && !followersDropdownRef.current.contains(target)) {
+        setFollowersOpen(false);
+      }
+      if (followingDropdownRef.current && !followingDropdownRef.current.contains(target)) {
+        setFollowingOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
 
   useEffect(() => {
     const fetchArtistData = async () => {
@@ -67,7 +95,6 @@ export default function ArtistDashboard() {
         const artistId = artistData.artist_id;
         setActiveUserId(artistId);
 
-        // Save the real profile data to state
         setArtistProfile({
           firstName: artistData.first_name,
           lastName: artistData.last_name,
@@ -98,16 +125,83 @@ export default function ArtistDashboard() {
           console.error("Error fetching workshops:", wsError);
         }
 
-        // 5. Fetch actual followers count from follower table
-        const { count, error: followerError } = await supabase
+        // 5. Fetch followers list + exact count from follower table
+        const { count, error: countError } = await supabase
           .from("follower")
           .select("*", { count: "exact", head: true })
           .eq("artist_id", artistId);
 
-        if (!followerError && count !== null) {
+        if (!countError && count !== null) {
           setFollowersCount(count);
-        } else if (followerError) {
-          console.error("Error fetching followers count:", followerError);
+        }
+
+        const { data: followerRows, error: followerError } = await supabase
+          .from("follower")
+          .select(`
+            customer_id,
+            artist_id,
+            customer (
+              customer_id,
+              first_name,
+              last_name,
+              email
+            )
+          `)
+          .eq("artist_id", artistId);
+
+        if (followerError) {
+          console.error("Error fetching followers list:", followerError.message || followerError);
+          // Fallback: if RLS blocks joining customer, still keep IDs if present
+          const { data: rawRows } = await supabase
+            .from("follower")
+            .select("customer_id, artist_id")
+            .eq("artist_id", artistId);
+          if (rawRows) setFollowers(rawRows);
+        } else if (followerRows) {
+          setFollowers(followerRows);
+          if (count === null) setFollowersCount(followerRows.length);
+        }
+
+        // 6. Optional: if this artist also has a customer record, load artists they follow
+        let customerRow: any = null;
+        const { data: byAuth } = await supabase
+          .from("customer")
+          .select("customer_id")
+          .eq("auth_id", user.id)
+          .limit(1);
+
+        if (byAuth && byAuth.length > 0) {
+          customerRow = byAuth[0];
+        } else if (user.email) {
+          const { data: byEmail } = await supabase
+            .from("customer")
+            .select("customer_id")
+            .eq("email", user.email)
+            .limit(1);
+          if (byEmail && byEmail.length > 0) customerRow = byEmail[0];
+        }
+
+        if (customerRow) {
+          setLinkedCustomerId(customerRow.customer_id);
+          const { data: followingRows, error: followingError } = await supabase
+            .from("follower")
+            .select(`
+              customer_id,
+              artist_id,
+              artist (
+                artist_id,
+                first_name,
+                last_name,
+                avatar_url
+              )
+            `)
+            .eq("customer_id", customerRow.customer_id);
+
+          if (followingError) {
+            console.error("Error fetching following:", followingError.message || followingError);
+          } else if (followingRows) {
+            setFollowingArtists(followingRows);
+          }
         }
       }
 
@@ -116,6 +210,43 @@ export default function ArtistDashboard() {
 
     fetchArtistData();
   }, []);
+
+  const handleRemoveFollower = async (customerId: number | string) => {
+    if (!activeUserId) return;
+
+    const { error } = await supabase
+      .from("follower")
+      .delete()
+      .eq("artist_id", activeUserId)
+      .eq("customer_id", customerId);
+
+    if (!error) {
+      setFollowers((prev) =>
+        prev.filter((row) => (row.customer?.customer_id ?? row.customer_id) !== customerId)
+      );
+      setFollowersCount((prev) => Math.max(0, prev - 1));
+    } else {
+      console.error("Error removing follower:", error.message || error);
+    }
+  };
+
+  const handleUnfollowArtist = async (artistId: number | string) => {
+    if (!linkedCustomerId) return;
+
+    const { error } = await supabase
+      .from("follower")
+      .delete()
+      .eq("customer_id", linkedCustomerId)
+      .eq("artist_id", artistId);
+
+    if (!error) {
+      setFollowingArtists((prev) =>
+        prev.filter((row) => (row.artist?.artist_id ?? row.artist_id) !== artistId)
+      );
+    } else {
+      console.error("Error unfollowing artist:", error.message || error);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-gray-50/50 pb-20">
@@ -262,19 +393,225 @@ export default function ArtistDashboard() {
             </div>
           </div>
 
-          {/* Right side of Total Income */}
-          <div className="p-5 bg-white border border-gray-100 rounded-2xl shadow-sm flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <Users size={22} />
-            </div>
-            <div>
-              <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">
-                Followers
-              </p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
-                {followersCount.toLocaleString()}
-              </h3>
-            </div>
+          {/* Followers Dropdown Card */}
+          <div ref={followersDropdownRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setFollowersOpen((prev) => !prev);
+                setFollowingOpen(false);
+              }}
+              aria-expanded={followersOpen}
+              className="w-full h-full p-5 bg-white border border-gray-100 hover:border-indigo-300 rounded-2xl shadow-sm flex items-center justify-between gap-3 text-left transition cursor-pointer"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                  <Users size={22} />
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">
+                    Followers
+                  </p>
+                  <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
+                    {followersCount.toLocaleString()}
+                  </h3>
+                </div>
+              </div>
+              <ChevronDown
+                size={18}
+                className={`text-gray-400 transition-transform ${
+                  followersOpen ? "rotate-180 text-indigo-600" : ""
+                }`}
+              />
+            </button>
+
+            {followersOpen && (
+              <div className="fixed inset-x-4 top-32 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:w-[30rem] mt-2 z-40 bg-white border border-gray-200 rounded-3xl shadow-2xl overflow-hidden">
+                <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/70">
+                  <span className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                    Followers ({followersCount})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFollowersOpen(false)}
+                    className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-200/70 transition"
+                    aria-label="Close followers list"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                {followers.length === 0 ? (
+                  <div className="p-10 text-center space-y-2">
+                    <p className="text-sm text-gray-500">No followers yet.</p>
+                  </div>
+                ) : (
+                  <ul className="max-h-[32rem] overflow-y-auto divide-y divide-gray-100">
+                    {followers.map((row) => {
+                      const cust = row.customer;
+                      const custId = cust?.customer_id ?? row.customer_id;
+                      const fullName =
+                        `${cust?.first_name || ""} ${cust?.last_name || ""}`.trim() ||
+                        `Collector #${custId}`;
+                      const initial = fullName.charAt(0).toUpperCase() || "C";
+
+                      return (
+                        <li
+                          key={custId}
+                          className="px-6 py-4 flex items-center justify-between gap-4 hover:bg-indigo-50/40 transition"
+                        >
+                          <div className="flex items-center gap-4 min-w-0 flex-1">
+                            <div className="w-12 h-12 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-base font-bold shrink-0">
+                              {initial}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-base font-bold text-slate-900 truncate">
+                                {fullName}
+                              </p>
+                              <p className="text-xs text-gray-500 truncate">
+                                {cust?.email || "ArtVault Collector"}
+                              </p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFollower(custId)}
+                            title="Remove follower"
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-600 hover:text-red-600 bg-gray-100 hover:bg-red-50 px-3.5 py-2 rounded-full transition shrink-0"
+                          >
+                            <UserMinus size={14} />
+                            Remove
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Following Dropdown Card */}
+          <div ref={followingDropdownRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setFollowingOpen((prev) => !prev);
+                setFollowersOpen(false);
+              }}
+              aria-expanded={followingOpen}
+              className="w-full h-full p-5 bg-white border border-gray-100 hover:border-purple-300 rounded-2xl shadow-sm flex items-center justify-between gap-3 text-left transition cursor-pointer"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                  <UserCheck size={22} />
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">
+                    Following
+                  </p>
+                  <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
+                    {followingArtists.length.toLocaleString()}
+                  </h3>
+                </div>
+              </div>
+              <ChevronDown
+                size={18}
+                className={`text-gray-400 transition-transform ${
+                  followingOpen ? "rotate-180 text-purple-600" : ""
+                }`}
+              />
+            </button>
+
+            {followingOpen && (
+              <div className="fixed inset-x-4 top-32 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:w-[30rem] mt-2 z-40 bg-white border border-gray-200 rounded-3xl shadow-2xl overflow-hidden">
+                <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/70">
+                  <span className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                    Following Artists ({followingArtists.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFollowingOpen(false)}
+                    className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-200/70 transition"
+                    aria-label="Close following list"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                {followingArtists.length === 0 ? (
+                  <div className="p-10 text-center space-y-3">
+                    <p className="text-sm text-gray-500">
+                      You aren&apos;t following any artists yet.
+                    </p>
+                    <Link
+                      href="/artists"
+                      onClick={() => setFollowingOpen(false)}
+                      className="inline-block text-sm font-bold text-purple-600 hover:underline"
+                    >
+                      Browse Artists
+                    </Link>
+                  </div>
+                ) : (
+                  <ul className="max-h-[32rem] overflow-y-auto divide-y divide-gray-100">
+                    {followingArtists.map((row) => {
+                      const artist = row.artist;
+                      const artistId = artist?.artist_id ?? row.artist_id;
+                      const fullName =
+                        `${artist?.first_name || ""} ${artist?.last_name || ""}`.trim() ||
+                        "Artist";
+                      const initial = fullName.charAt(0).toUpperCase() || "A";
+                      const avatarUrl = artist?.avatar_url || null;
+
+                      return (
+                        <li
+                          key={artistId}
+                          className="px-6 py-4 flex items-center justify-between gap-4 hover:bg-purple-50/40 transition"
+                        >
+                          <Link
+                            href={`/artists/${artistId}`}
+                            onClick={() => setFollowingOpen(false)}
+                            className="flex items-center gap-4 min-w-0 flex-1"
+                          >
+                            {avatarUrl ? (
+                              <img
+                                src={avatarUrl}
+                                alt={fullName}
+                                className="w-14 h-14 rounded-full object-cover border-2 border-purple-200 bg-purple-50 shrink-0"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = "none";
+                                }}
+                              />
+                            ) : (
+                              <div className="w-14 h-14 rounded-full bg-purple-100 text-purple-700 flex items-center justify-center text-lg font-bold shrink-0">
+                                {initial}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-base font-bold text-slate-900 truncate hover:text-purple-600">
+                                {fullName}
+                              </p>
+                              <p className="text-xs text-gray-500">View artist profile</p>
+                            </div>
+                          </Link>
+
+                          <button
+                            type="button"
+                            onClick={() => handleUnfollowArtist(artistId)}
+                            title="Unfollow"
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-600 hover:text-red-600 bg-gray-100 hover:bg-red-50 px-3.5 py-2 rounded-full transition shrink-0"
+                          >
+                            <UserMinus size={14} />
+                            Unfollow
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
