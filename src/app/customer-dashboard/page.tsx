@@ -144,6 +144,8 @@ export default function CustomerDashboard() {
   const [isSubmittingDispute, setIsSubmittingDispute] = useState(false);
 
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
+  const [isConfirmingDelivery, setIsConfirmingDelivery] = useState(false);
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
 
   // Fetch logged-in customer's details, orders, and wishlist items on load
   useEffect(() => {
@@ -513,6 +515,33 @@ export default function CustomerDashboard() {
     setDisputeError(null);
   };
 
+  const handleMarkAsReceived = async () => {
+    if (!selectedOrder || isConfirmingDelivery) return;
+
+    setIsConfirmingDelivery(true);
+    setDeliveryError(null);
+
+    const { error } = await supabase
+      .from("orders")
+      .update({ status: "Delivered" })
+      .eq("order_id", selectedOrder.order_id);
+
+    if (error) {
+      setDeliveryError(error.message || "Failed to update order status.");
+      setIsConfirmingDelivery(false);
+      return;
+    }
+
+    const updatedOrder = { ...selectedOrder, status: "Delivered" };
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.order_id === selectedOrder.order_id ? updatedOrder : o
+      )
+    );
+    setSelectedOrder(updatedOrder);
+    setIsConfirmingDelivery(false);
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50">
@@ -694,9 +723,12 @@ export default function CustomerDashboard() {
                         <span
                           className={`absolute top-3 left-3 text-[10px] font-bold text-white px-2.5 py-0.5 rounded-full uppercase tracking-wider ${
                             isReversed 
-                            ? "bg-slate-600"
+                            ?"bg-slate-600"
+                            : (order.status || "").toLowerCase() === "delivered"
+                            ? "bg-emerald-600"
                             : (order.status || "").toLowerCase() === "shipped"
-                            ? "bg-slate-600" : "bg-purple-600"
+                            ? "bg-blue-600"
+                            : "bg-purple-600"
                             }`}
                         >
                           {isReversed ? "Reversed" : order.status}
@@ -1224,6 +1256,38 @@ export default function CustomerDashboard() {
                   : "N/A"}
               </p>
             </div>
+            {deliveryError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                <AlertCircle size={15} className="shrink-0" />
+                <span>{deliveryError}</span>
+              </div>
+            )}
+
+            {(selectedOrder.status || "").toLowerCase() === "shipped" && (
+              <button
+                type="button"
+                onClick={handleMarkAsReceived}
+                disabled={isConfirmingDelivery}
+                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold uppercase tracking-wider transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {isConfirmingDelivery ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" />
+                    Confirming...
+                  </>
+                ) : (
+                  "Mark as Received"
+                )}
+              </button>
+            )}
+
+            {(selectedOrder.status || "").toLowerCase() === "delivered" && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold text-center">
+                ✓ Delivery Confirmed — Thank you for your order!
+              </div>
+            )}
+
+
 
             <button
               type="button"
