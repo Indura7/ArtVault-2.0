@@ -21,11 +21,13 @@ import {
   SquareCheckBig,
   PiggyBank,
   MessageCircle,
+  Heart,
+  ShoppingBag,
 } from "lucide-react";
 
 export default function ArtistDashboard() {
-  // State for switching between 'artworks' and 'workshops' tabs
-  const [activeTab, setActiveTab] = useState<"artworks" | "workshops">("artworks");
+  // State for switching between 'artworks', 'workshops', and 'wishlist' tabs
+  const [activeTab, setActiveTab] = useState<"artworks" | "workshops" | "wishlist">("artworks");
   const [artistProfile, setArtistProfile] = useState<{
     firstName: string;
     lastName: string;
@@ -33,6 +35,7 @@ export default function ArtistDashboard() {
   } | null>(null);
   const [artworks, setArtworks] = useState<any[]>([]);
   const [workshops, setWorkshops] = useState<any[]>([]);
+  const [wishlist, setWishlist] = useState<any[]>([]);
   const [followers, setFollowers] = useState<any[]>([]);
   const [followersCount, setFollowersCount] = useState<number>(0);
   const [followingArtists, setFollowingArtists] = useState<any[]>([]);
@@ -151,7 +154,6 @@ export default function ArtistDashboard() {
 
         if (followerError) {
           console.error("Error fetching followers list:", followerError.message || followerError);
-          // Fallback: if RLS blocks joining customer, still keep IDs if present
           const { data: rawRows } = await supabase
             .from("follower")
             .select("customer_id, artist_id")
@@ -162,7 +164,7 @@ export default function ArtistDashboard() {
           if (count === null) setFollowersCount(followerRows.length);
         }
 
-        // 6. Optional: if this artist also has a customer record, load artists they follow
+        // 6. Resolve linked customer record so artists can view Following & Wishlist
         let customerRow: any = null;
         const { data: byAuth } = await supabase
           .from("customer")
@@ -183,6 +185,8 @@ export default function ArtistDashboard() {
 
         if (customerRow) {
           setLinkedCustomerId(customerRow.customer_id);
+
+          // Load artists this user follows
           const { data: followingRows, error: followingError } = await supabase
             .from("follower")
             .select(`
@@ -201,6 +205,31 @@ export default function ArtistDashboard() {
             console.error("Error fetching following:", followingError.message || followingError);
           } else if (followingRows) {
             setFollowingArtists(followingRows);
+          }
+
+          // Load this artist's saved wishlist items
+          const { data: wishlistData, error: wishError } = await supabase
+            .from("wish_list")
+            .select(`
+              id,
+              artwork_id,
+              artwork (
+                art_id,
+                title,
+                price,
+                image_path,
+                artist (
+                  first_name,
+                  last_name
+                )
+              )
+            `)
+            .eq("customer_id", customerRow.customer_id);
+
+          if (wishError) {
+            console.error("Error fetching wishlist:", wishError.message || wishError);
+          } else if (wishlistData) {
+            setWishlist(wishlistData);
           }
         }
       }
@@ -245,6 +274,19 @@ export default function ArtistDashboard() {
       );
     } else {
       console.error("Error unfollowing artist:", error.message || error);
+    }
+  };
+
+  const handleRemoveFromWishlist = async (wishlistEntryId: number) => {
+    const { error } = await supabase
+      .from("wish_list")
+      .delete()
+      .eq("id", wishlistEntryId);
+
+    if (!error) {
+      setWishlist((prev) => prev.filter((item) => item.id !== wishlistEntryId));
+    } else {
+      console.error("Error removing wishlist item:", error.message || error);
     }
   };
 
@@ -392,6 +434,25 @@ export default function ArtistDashboard() {
               </h3>
             </div>
           </div>
+
+          {/* Wishlist Stat Card (switches to wishlist tab on click) */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("wishlist")}
+            className="p-5 bg-white border border-gray-100 hover:border-rose-300 rounded-2xl shadow-sm flex items-center gap-4 text-left transition cursor-pointer"
+          >
+            <div className="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+              <Heart size={22} />
+            </div>
+            <div>
+              <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">
+                Wishlist Items
+              </p>
+              <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
+                {wishlist.length.toLocaleString()}
+              </h3>
+            </div>
+          </button>
 
           {/* Followers Dropdown Card */}
           <div ref={followersDropdownRef} className="relative">
@@ -616,10 +677,10 @@ export default function ArtistDashboard() {
         </div>
 
         {/* Tab Selection */}
-        <div className="border-b border-gray-200 flex items-center gap-8">
+        <div className="border-b border-gray-200 flex items-center gap-8 overflow-x-auto">
           <button
             onClick={() => setActiveTab("artworks")}
-            className={`pb-3 text-sm font-bold border-b-2 transition ${
+            className={`pb-3 text-sm font-bold border-b-2 transition whitespace-nowrap ${
               activeTab === "artworks"
                 ? "border-purple-600 text-purple-600"
                 : "border-transparent text-gray-400 hover:text-gray-600"
@@ -630,13 +691,24 @@ export default function ArtistDashboard() {
 
           <button
             onClick={() => setActiveTab("workshops")}
-            className={`pb-3 text-sm font-bold border-b-2 transition ${
+            className={`pb-3 text-sm font-bold border-b-2 transition whitespace-nowrap ${
               activeTab === "workshops"
                 ? "border-purple-600 text-purple-600"
                 : "border-transparent text-gray-400 hover:text-gray-600"
             }`}
           >
             My Workshops ({workshops.length})
+          </button>
+
+          <button
+            onClick={() => setActiveTab("wishlist")}
+            className={`pb-3 text-sm font-bold border-b-2 transition whitespace-nowrap ${
+              activeTab === "wishlist"
+                ? "border-purple-600 text-purple-600"
+                : "border-transparent text-gray-400 hover:text-gray-600"
+            }`}
+          >
+            Wishlist ({wishlist.length})
           </button>
         </div>
 
@@ -751,6 +823,81 @@ export default function ArtistDashboard() {
                   </div>
                 </div>
               ))
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: WISHLIST GRID */}
+        {activeTab === "wishlist" && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {isLoading ? (
+              <p className="text-gray-500 font-semibold">Loading your wishlist...</p>
+            ) : wishlist.length === 0 ? (
+              <div className="col-span-full py-12 text-center bg-white border border-dashed border-gray-200 rounded-2xl">
+                <p className="text-sm text-gray-500">Your wishlist is currently empty.</p>
+                <Link
+                  href="/artworks"
+                  className="mt-3 inline-block text-xs font-bold text-purple-600 hover:underline"
+                >
+                  Browse Gallery to Add Artworks
+                </Link>
+              </div>
+            ) : (
+              wishlist.map((item) => {
+                const art = item.artwork;
+                return (
+                  <div
+                    key={item.id}
+                    className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group relative"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveFromWishlist(item.id)}
+                      title="Remove from Wishlist"
+                      className="absolute top-3 right-3 z-10 p-2 bg-white/90 hover:bg-red-500 hover:text-white text-gray-600 rounded-full transition shadow-md"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+
+                    <div className="relative h-48 w-full bg-gray-100 overflow-hidden">
+                      <img
+                        src={
+                          art?.image_path ||
+                          "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"
+                        }
+                        alt={art?.title || "Artwork"}
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                      />
+                    </div>
+
+                    <div className="p-5 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="font-serif font-bold text-base text-slate-900 truncate">
+                            {art?.title || "Untitled Artwork"}
+                          </h3>
+                          <p className="text-xs text-gray-500">
+                            By {art?.artist?.first_name || ""} {art?.artist?.last_name || ""}
+                          </p>
+                        </div>
+                        <span className="font-bold text-xs text-purple-600 shrink-0">
+                          {art?.price ? `${Number(art.price).toLocaleString()} LKR` : "N/A"}
+                        </span>
+                      </div>
+
+                      <div className="pt-2 border-t border-gray-50">
+                        <Link
+                          href={`/artworks/${art?.art_id}`}
+                          className="w-full inline-flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2.5 rounded-full text-xs font-bold transition shadow-md shadow-purple-200"
+                        >
+                          <ShoppingBag size={15} />
+                          View Artwork
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
             )}
           </div>
         )}
