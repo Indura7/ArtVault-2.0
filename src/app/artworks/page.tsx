@@ -14,7 +14,7 @@ export default function ArtworksPage() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const ITEMS_PER_PAGE = 12;
+  const ITEMS_PER_PAGE = 20;
 
   async function fetchArtworks() {
     setLoading(true);
@@ -22,7 +22,7 @@ export default function ArtworksPage() {
       ? `*, artist(first_name, last_name), medium!inner(medium_name)`
       : `*, artist(first_name, last_name), medium(medium_name)`;
     
-    let query = supabase.from("artwork").select(selectQuery, { count: 'exact' });
+    let query = supabase.from("artwork").select(selectQuery, { count: 'exact' }).in('status', ['Approved', 'Sold']);
 
     if (search.trim() !== '') query = query.ilike('title', `%${search}%`);
     if (medium !== 'All') query = query.ilike('medium.medium_name', medium);  

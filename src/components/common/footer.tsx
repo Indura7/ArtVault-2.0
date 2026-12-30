@@ -31,8 +31,7 @@ export function Footer() {
               Empowering creators to share their vision with the world through a secure, curated digital gallery experience.
             </p>
             
-            {/* Stay Inspired Section */}
-            <div className="mt-2 flex flex-col gap-2">
+           {/*  <div className="mt-2 flex flex-col gap-2">
               <h6 className="text-xs font-black uppercase tracking-widest text-slate-900">Stay Inspired</h6>
               <div className="flex flex-col sm:flex-row gap-2 max-w-md">
                 <input 
@@ -44,7 +43,7 @@ export function Footer() {
                   Subscribe
                 </button>
               </div>
-            </div>
+            </div> */}
           </div>
 
           {/* COLUMN 2: QUICK LINKS (Center-Left) */}
@@ -75,7 +74,7 @@ export function Footer() {
                 </li>
                 <li>
                   <Link href="/terms" className="hover:text-purple-600 transition-colors flex items-center gap-1">
-                    <span className="text-purple-500 font-bold">&gt;</span> Terms &; Conditions
+                    <span className="text-purple-500 font-bold">&gt;</span> <span>Terms</span> <span>&amp;</span> <span>Conditions</span>
                   </Link>
                 </li>
                 <li>
@@ -125,9 +124,6 @@ export function Footer() {
         {/* 📜 BOTTOM COPYRIGHT ROW */}
         <div className="mt-12 pt-6 border-t border-slate-200/50 text-center text-xs text-slate-500 font-medium">
           &copy; 2026 ArtVault. All rights reserved. 
-          <Link href="/terms" className="hover:text-purple-600 ml-3 transition-colors">Terms</Link>
-          <span className="mx-1">&amp;</span>
-          <Link href="/terms/privacy" className="hover:text-purple-600 transition-colors">Privacy</Link>
         </div>
 
       </div>

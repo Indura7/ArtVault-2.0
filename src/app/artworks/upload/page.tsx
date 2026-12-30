@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import Image from 'next/image';
 import React, { ChangeEvent } from 'react';
+import { useRouter } from "next/navigation";
 import { UploadCloud, X, ArrowRight, UploadCloudIcon,Trash  } from "lucide-react";
 
 export default function UploadArtworkPage() {
@@ -18,6 +19,7 @@ export default function UploadArtworkPage() {
   const [price, setPrice] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const router = useRouter();
 
   
   useEffect(() => {
@@ -75,23 +77,25 @@ export default function UploadArtworkPage() {
       const { data: urlData } = supabase.storage.from("artworks").getPublicUrl(fileName);
 
       // 2. Insert into Supabase Database ('artwork')
+      // 2. Insert into Supabase Database ('artwork')
       const { error: dbError } = await supabase.from("artwork").insert([
         {
           title,
           medium_id: medium,
           width: parseFloat(width),
           height: parseFloat(height),
-          
           description,
           price: parseFloat(price),
           image_path: urlData.publicUrl,
-          artist_id: selectedArtist, 
+          artist_id: selectedArtist,
+          status: "Pending", 
         },
       ]);
 
       if (dbError) throw dbError;
 
       alert("Artwork uploaded successfully! 🎉");
+      router.push("/artist-dashboard");
     } catch (err: any) {
       alert(`Error: ${err.message}`);
     } finally {
