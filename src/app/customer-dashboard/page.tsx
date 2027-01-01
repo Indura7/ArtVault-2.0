@@ -48,7 +48,7 @@ export default function CustomerDashboard() {
     confirmPassword: "",
   });
 
-  // Fetch logged-in customer's details, orders, and wishlist items on load
+  // Fetch logged-in customer's details, orders, enrolled workshops, and wishlist items on load
   useEffect(() => {
     async function loadDashboardData() {
       setLoading(true);
@@ -164,6 +164,33 @@ export default function CustomerDashboard() {
 
         if (!ordersError && ordersData) {
           setOrders(ordersData);
+        }
+
+        const { data: enrollmentsData, error: enrollmentsError } = await supabase
+          .from("customer_workshop")
+          .select(`
+            status,
+            workshop_id,
+            workshop (
+              workshop_id,
+              title,
+              category,
+              image_url,
+              date,
+              featured_details,
+              venue,
+              difficulty
+            )
+          `)
+          .eq("customer_id", customerData.customer_id);
+
+        if (enrollmentsError) {
+          console.error("Error fetching enrolled workshops:", enrollmentsError.message || enrollmentsError);
+        } else if (enrollmentsData) {
+          const activeEnrollments = enrollmentsData.filter(
+            (row: any) => row.status !== "Cancelled"
+          );
+          setWorkshops(activeEnrollments);
         }
       }
 
@@ -474,16 +501,67 @@ export default function CustomerDashboard() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {workshops.length === 0 ? (
               <div className="col-span-full py-12 text-center bg-white border border-dashed border-gray-200 rounded-2xl">
-                <p className="text-sm text-gray-500">You haven't enrolled in any workshops yet.</p>
+                <p className="text-sm text-gray-500">You haven&apos;t enrolled in any workshops yet.</p>
+                <Link
+                  href="/workshops"
+                  className="mt-3 inline-block text-xs font-bold text-purple-600 hover:underline"
+                >
+                  Browse Workshops
+                </Link>
               </div>
             ) : (
-              workshops.map((ws) => (
-                <div key={ws.id} className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm">
-                  <div className="p-5">
-                    <h3 className="font-serif font-bold text-base text-slate-900">{ws.title}</h3>
-                  </div>
-                </div>
-              ))
+              workshops.map((enrollment: any) => {
+                const ws = Array.isArray(enrollment.workshop)
+                  ? enrollment.workshop[0]
+                  : enrollment.workshop;
+                const workshopId = ws?.workshop_id ?? enrollment.workshop_id;
+
+                return (
+                  <Link
+                    key={`${enrollment.customer_id ?? ""}-${workshopId}`}
+                    href={workshopId ? `/workshops/${workshopId}` : "/workshops"}
+                    className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group block"
+                  >
+                    <div className="relative h-44 w-full bg-gray-100 overflow-hidden">
+                      <img
+                        src={
+                          ws?.image_url ||
+                          "https://vknetjgebapvlncovblp.supabase.co/storage/v1/object/public/artworks/digital%20scripting.jpg"
+                        }
+                        alt={ws?.title || "Workshop"}
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                      />
+                      {enrollment.status && (
+                        <span className="absolute top-3 left-3 text-[10px] font-bold text-white px-2.5 py-0.5 rounded-full uppercase tracking-wider bg-purple-600">
+                          {enrollment.status}
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-5 space-y-1.5">
+                      <h3 className="font-serif font-bold text-base text-slate-900 truncate">
+                        {ws?.title || "Enrolled Workshop"}
+                      </h3>
+                      <p className="text-xs text-gray-500 truncate">
+                        {ws?.venue || ws?.category || "Workshop Session"}
+                      </p>
+                      <div className="flex items-center justify-between text-xs text-gray-400 pt-1">
+                        <span>
+                          {ws?.date
+                            ? new Date(ws.date).toLocaleDateString("en-US", {
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                              })
+                            : "TBA"}
+                        </span>
+                        <span className="font-semibold text-purple-600">
+                          {ws?.featured_details || ""}
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })
             )}
           </div>
         )}
@@ -554,14 +632,14 @@ export default function CustomerDashboard() {
           <div className="bg-white border border-gray-100 rounded-2xl p-6 sm:p-8 shadow-sm max-w-2xl space-y-6">
             <div className="flex items-center gap-5">
               <div className="w-20 h-20 rounded-full bg-purple-100 border-2 border-purple-500 text-purple-700 flex items-center justify-center text-xl font-bold overflow-hidden shrink-0">
-                {customer?.profile_image  ? (
-                <img
-                  src={customer.profile_image }
-                  alt={`${customer?.first_name || "Customer"} profile`}
-                  className="w-full h-full object-cover"
-                />
+                {customer?.profile_image ? (
+                  <img
+                    src={customer.profile_image}
+                    alt={`${customer?.first_name || "Customer"} profile`}
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
-                <span>{customer?.first_name ? customer.first_name[0].toUpperCase() : "C"}</span>
+                  <span>{customer?.first_name ? customer.first_name[0].toUpperCase() : "C"}</span>
                 )}
               </div>
 

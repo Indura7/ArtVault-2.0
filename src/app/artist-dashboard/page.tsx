@@ -40,7 +40,6 @@ const ARTIST_CATEGORIES = [
   "Expressionism",
 ];
 
-
 export default function ArtistDashboard() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<"artworks" | "workshops" | "profile">("artworks");
@@ -56,6 +55,10 @@ export default function ArtistDashboard() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileStatus, setProfileStatus] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  // Avatar Upload States
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string>("");
+
   const [formData, setFormData] = useState({
     first_name: "",
     last_name: "",
@@ -65,6 +68,9 @@ export default function ArtistDashboard() {
     password: "",
     confirmPassword: "",
   });
+
+  const getArtistAvatarUrl = (row: any) =>
+    row?.avatar_url || row?.profile_image || row?.image_path || "";
 
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
@@ -110,6 +116,9 @@ export default function ArtistDashboard() {
     }
 
     setArtist(artistData);
+    setAvatarPreview(getArtistAvatarUrl(artistData));
+    setAvatarFile(null);
+
     setFormData({
       first_name: artistData.first_name || "",
       last_name: artistData.last_name || "",
@@ -169,6 +178,8 @@ export default function ArtistDashboard() {
 
   const openEditProfile = () => {
     setProfileStatus(null);
+    setAvatarFile(null);
+    setAvatarPreview(getArtistAvatarUrl(artist));
     setFormData({
       first_name: artist?.first_name || "",
       last_name: artist?.last_name || "",
@@ -231,15 +242,48 @@ export default function ArtistDashboard() {
         if (authError) throw authError;
       }
 
+      let avatarUrl = getArtistAvatarUrl(artist) || null;
+
+      if (avatarFile) {
+        const fileExt = avatarFile.name.split(".").pop() || "jpg";
+        const filePath = `${artist.artist_id}-${Date.now()}.${fileExt}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from("avatars")
+          .upload(filePath, avatarFile, { upsert: true });
+
+        if (uploadError) throw uploadError;
+
+        const { data: publicUrlData } = supabase.storage
+          .from("avatars")
+          .getPublicUrl(filePath);
+
+        avatarUrl = publicUrlData.publicUrl;
+      }
+
+      const updatePayload: Record<string, any> = {
+        first_name: formData.first_name.trim(),
+        last_name: formData.last_name.trim(),
+        email: formData.email.trim(),
+        category: formData.category.trim() || null,
+        bio: formData.bio.trim() || null,
+      };
+
+      if (avatarUrl) {
+        if ("avatar_url" in artist) {
+          updatePayload.avatar_url = avatarUrl;
+        }
+        if ("profile_image" in artist) {
+          updatePayload.profile_image = avatarUrl;
+        }
+        if (!("avatar_url" in artist) && !("profile_image" in artist)) {
+          updatePayload.avatar_url = avatarUrl;
+        }
+      }
+
       const { data: updatedArtist, error: dbError } = await supabase
         .from("artist")
-        .update({
-          first_name: formData.first_name.trim(),
-          last_name: formData.last_name.trim(),
-          email: formData.email.trim(),
-          category: formData.category.trim() || null,
-          bio: formData.bio.trim() || null,
-        })
+        .update(updatePayload)
         .eq("artist_id", artist.artist_id)
         .select("*")
         .single();
@@ -247,6 +291,8 @@ export default function ArtistDashboard() {
       if (dbError) throw dbError;
 
       setArtist(updatedArtist);
+      setAvatarFile(null);
+      setAvatarPreview(getArtistAvatarUrl(updatedArtist));
       setFormData((prev) => ({ ...prev, password: "", confirmPassword: "" }));
       setProfileStatus({
         type: "success",
@@ -315,6 +361,8 @@ export default function ArtistDashboard() {
       </div>
     );
   }
+
+  const currentAvatar = getArtistAvatarUrl(artist);
 
   return (
     <div className="min-h-screen bg-gray-50/50 pb-20">
@@ -601,18 +649,17 @@ export default function ArtistDashboard() {
         {activeTab === "profile" && (
           <div className="bg-white border border-gray-100 rounded-2xl p-6 sm:p-8 shadow-sm max-w-2xl space-y-6">
             <div className="flex items-center gap-5">
-                <div className="w-20 h-20 rounded-full bg-purple-100 border-2 border-purple-500 text-purple-700 flex items-center justify-center text-xl font-bold overflow-hidden shrink-0">
-                { artist.avatar_url  ? (
-                <img
-                  src={ artist.avatar_url }
-                  alt={`${artist.first_name || "Artist"} profile`}
-                  className="w-full h-full object-cover"
-                />
-                 ) : (
-                <span>{artist.first_name ? artist.first_name[0].toUpperCase() : "A"}</span>
+              <div className="w-20 h-20 rounded-full bg-purple-100 border-2 border-purple-500 text-purple-700 flex items-center justify-center text-xl font-bold overflow-hidden shrink-0">
+                {currentAvatar ? (
+                  <img
+                    src={currentAvatar}
+                    alt={`${artist.first_name || "Artist"} profile`}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span>{artist.first_name ? artist.first_name[0].toUpperCase() : "A"}</span>
                 )}
-                </div>
-
+              </div>
 
               <div>
                 <h2 className="text-xl font-bold text-slate-900">
@@ -623,9 +670,6 @@ export default function ArtistDashboard() {
                 </p>
               </div>
             </div>
-
-
-            
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-gray-100 text-xs">
               <div className="p-4 bg-gray-50 rounded-xl space-y-1">
@@ -677,6 +721,33 @@ export default function ArtistDashboard() {
             </div>
 
             <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
+              {/* Profile Picture Upload */}
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 rounded-full bg-purple-100 border-2 border-purple-500 text-purple-700 flex items-center justify-center font-bold overflow-hidden shrink-0">
+                  {avatarPreview ? (
+                    <img src={avatarPreview} alt="Preview" className="w-full h-full object-cover" />
+                  ) : (
+                    <span>{formData.first_name ? formData.first_name[0].toUpperCase() : "A"}</span>
+                  )}
+                </div>
+
+                <div className="space-y-1 flex-1">
+                  <label className="block font-semibold text-gray-600">Profile Picture</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] || null;
+                      setAvatarFile(file);
+                      if (file) {
+                        setAvatarPreview(URL.createObjectURL(file));
+                      }
+                    }}
+                    className="block w-full text-xs text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:bg-purple-50 file:text-purple-700 file:font-semibold hover:file:bg-purple-100"
+                  />
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-gray-600 mb-1">First Name</label>
@@ -710,22 +781,21 @@ export default function ArtistDashboard() {
                 />
               </div>
 
-             <div>
+              <div>
                 <label className="block font-semibold text-gray-600 mb-1">Category</label>
                 <select
-                    value={formData.category}
-                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white focus:outline-none focus:border-purple-500"
-              >  
-                <option value="">Select a category</option>
-                {ARTIST_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-              ))}
-                 </select>
-            </div>
-
+                  value={formData.category}
+                  onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white focus:outline-none focus:border-purple-500"
+                >
+                  <option value="">Select a category</option>
+                  {ARTIST_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <div>
                 <label className="block font-semibold text-gray-600 mb-1">Bio</label>
