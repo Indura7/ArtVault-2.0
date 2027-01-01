@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { Navbar } from "@/components/common/navbar";
-import { Footer } from "@/components/common/footer";
 import { ConditionalNavigation } from "@/components/common/conditionalNav";
+import "slick-carousel/slick/slick.css";
+import "slick-carousel/slick/slick-theme.css";
 
 /* import { SpeedInsights } from "@vercel/speed-insights/next" */
 

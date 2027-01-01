@@ -25,6 +25,27 @@ body {
   transition: transform 0.3s ease;
 }
 
+@keyframes artwork-change-fade {
+  from {
+    opacity: 0.55;
+    transform: scale(1.025);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.artwork-change-fade {
+  animation: artwork-change-fade 1000ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .artwork-change-fade {
+    animation: none;
+  }
+}
+
 @layer utilities {
   .hover-scale-text {
     display: inline-block;
