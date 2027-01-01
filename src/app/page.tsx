@@ -108,16 +108,16 @@ export default function Home() {
           <div className="relative z-10">
             <span className="mb-5 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-indigo-700">
               <Sparkles size={15} />
-              Discover beautiful art
+              Discover authentic artworks
             </span>
-            <h1 className="max-w-xl font-serif text-5xl leading-[1.05] text-gray-900 sm:text-6xl lg:text-7xl">
-              Art That
+            <h1 className="max-w-xl font-serif text-5xl leading-[1.05] text-gray-900 sm:text-6xl lg:text-6xl">
+              Your next favorite local artist 
               <span className="block bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-500 bg-clip-text pb-2 italic text-transparent">
-                Inspires You
+                is closer than you think
               </span>
             </h1>
             <p className="mt-5 max-w-lg text-base leading-7 text-slate-600">
-              Explore original works from local Sri Lankan artists, reserve hands-on studio workshops, and connect with creators in a curated gallery space.
+              “Creativity is allowing yourself to make mistakes. Art is knowing which ones to keep.” — Scott Adams
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
