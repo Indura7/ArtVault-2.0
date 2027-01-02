@@ -74,7 +74,7 @@ export function Footer() {
                 </li>
                 <li>
                   <Link href="/terms" className="hover:text-purple-600 transition-colors flex items-center gap-1">
-                    <span className="text-purple-500 font-bold">&gt;</span> Terms &; Conditions
+                    <span className="text-purple-500 font-bold">&gt;</span> <span>Terms</span> <span>&amp;</span> <span>Conditions</span>
                   </Link>
                 </li>
                 <li>
@@ -124,9 +124,6 @@ export function Footer() {
         {/* 📜 BOTTOM COPYRIGHT ROW */}
         <div className="mt-12 pt-6 border-t border-slate-200/50 text-center text-xs text-slate-500 font-medium">
           &copy; 2026 ArtVault. All rights reserved. 
-          <Link href="/terms" className="hover:text-purple-600 ml-3 transition-colors">Terms</Link>
-          <span className="mx-1">&amp;</span>
-          <Link href="/terms/privacy" className="hover:text-purple-600 transition-colors">Privacy</Link>
         </div>
 
       </div>

@@ -14,6 +14,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import MessageArtistButton from '@/components/modules/chat/message-artist-button';
 
 interface PageProps {
   params?: Promise<{ id: string }> | { id: string };
@@ -126,7 +127,8 @@ export default function IndividualArtistDetailPage(props: PageProps) {
           const { data, error } = await supabase
             .from('artwork')
             .select('*')
-            .eq('artist_id', targetId);
+            .eq('artist_id', targetId)
+            .in('status', ['Approved', 'Sold']);
 
           if (error) {
             console.warn('[artwork lookup] eq(artist_id) failed:', error.message);
@@ -348,7 +350,7 @@ export default function IndividualArtistDetailPage(props: PageProps) {
               </div>
             </div>
 
-            <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
               {/* Follow Button */}
               <button
                 onClick={handleFollowToggle}
@@ -362,6 +364,18 @@ export default function IndividualArtistDetailPage(props: PageProps) {
                 {isFollowing ? <UserCheck size={16} /> : <UserPlus size={16} />}
                 <span>{isFollowing ? 'Following' : 'Follow'}</span>
               </button>
+
+              {/* Message Artist Button */}
+              {!isLoading && !notFound && /^\d+$/.test(String(artist.id)) && (
+                <MessageArtistButton
+                  artistId={Number(artist.id)}
+                  artistName={artist.name}
+                  artistAvatarUrl={artist.image}
+                  label="Message"
+                  variant="outline"
+                  className="flex-1 sm:flex-none !py-2.5 !px-5"
+                />
+              )}
 
               <button
                 onClick={handleShare}

@@ -15,8 +15,94 @@ import {
   ArrowLeft,
   Package,
   Trash2,
-  Loader2
+  Loader2,
+  MessageCircle,
+  Calendar,
+  X,
+  AlertCircle,
+  ShieldAlert
 } from "lucide-react";
+
+interface WorkshopEnrollment {
+  customer_id: number;
+  workshop_id: number;
+  registration_date?: string | null;
+  attendee_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  requirements?: string | null;
+  status?: string | null;
+  cancellation_reason?: string | null;
+  cancelled_at?: string | null;
+  workshop?: {
+    workshop_id: number;
+    title?: string | null;
+    image_url?: string | null;
+    date?: string | null;
+    venue?: string | null;
+    category?: string | null;
+    seats_left?: number | null;
+    artist?: {
+      first_name?: string | null;
+      last_name?: string | null;
+    } | null;
+  } | null;
+}
+
+interface OrderDispute {
+  id: string;
+  order_id: number;
+  art_id: number;
+  customer_id: number;
+  artist_id: number;
+  reason: string;
+  status:
+    | "Pending Artist Review"
+    | "Artist Approved"
+    | "Artist Rejected"
+    | "Reverse Approved"
+    | "Admin Rejected";
+  artist_response?: string | null;
+  artist_responded_at?: string | null;
+  admin_response?: string | null;
+  admin_responded_at?: string | null;
+  created_at: string;
+}
+
+const DISPUTE_WINDOW_DAYS = 7;
+
+function getDisputeWindowInfo(orderDate?: string | null): {
+  canOpen: boolean;
+  daysLeft: number;
+} {
+  if (!orderDate) return { canOpen: false, daysLeft: 0 };
+  const orderedAt = new Date(orderDate).getTime();
+  if (Number.isNaN(orderedAt)) return { canOpen: false, daysLeft: 0 };
+  const elapsedMs = Date.now() - orderedAt;
+  const windowMs = DISPUTE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  if (elapsedMs > windowMs) return { canOpen: false, daysLeft: 0 };
+  const daysLeft = Math.max(
+    1,
+    Math.ceil((windowMs - elapsedMs) / (24 * 60 * 60 * 1000))
+  );
+  return { canOpen: true, daysLeft };
+}
+
+function getDisputeBadgeClasses(status: OrderDispute["status"]): string {
+  switch (status) {
+    case "Pending Artist Review":
+      return "bg-amber-100 text-amber-800 border-amber-200";
+    case "Artist Approved":
+      return "bg-blue-100 text-blue-800 border-blue-200";
+    case "Reverse Approved":
+      return "bg-emerald-100 text-emerald-800 border-emerald-200";
+    case "Artist Rejected":
+    case "Admin Rejected":
+      return "bg-red-100 text-red-700 border-red-200";
+    default:
+      return "bg-slate-100 text-slate-700 border-slate-200";
+  }
+}
 
 export default function CustomerDashboard() {
   const router = useRouter();
@@ -28,6 +114,34 @@ export default function CustomerDashboard() {
   const [wishlist, setWishlist] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [workshops, setWorkshops] = useState<any[]>([]);
+
+  // Cancel workshop reservation modal state
+  const [cancellingEnrollment, setCancellingEnrollment] =
+    useState<WorkshopEnrollment | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  // Order dispute states
+  const [disputesByOrder, setDisputesByOrder] = useState<Record<number, OrderDispute>>({});
+  const [disputingOrder, setDisputingOrder] = useState<{
+    order_id: number;
+    art_id?: number;
+    order_date?: string | null;
+    artwork?: {
+      art_id: number;
+      title?: string | null;
+      artist_id?: number | null;
+      artist?: {
+        first_name?: string | null;
+        last_name?: string | null;
+        email?: string | null;
+      } | null;
+    } | null;
+  } | null>(null);
+  const [disputeReason, setDisputeReason] = useState("");
+  const [disputeError, setDisputeError] = useState<string | null>(null);
+  const [isSubmittingDispute, setIsSubmittingDispute] = useState(false);
 
   // Fetch logged-in customer's details, orders, and wishlist items on load
   useEffect(() => {
@@ -121,6 +235,7 @@ export default function CustomerDashboard() {
           .from("orders")
           .select(`
             order_id,
+            art_id,
             order_date,
             total_amount,
             status,
@@ -131,15 +246,76 @@ export default function CustomerDashboard() {
             postal_code,
             artwork:artwork!fk_artwork_link (
               art_id,
+              artist_id,
               title,
               image_path,
-              price
+              price,
+              artist (
+                first_name,
+                last_name,
+                email
+              )
             )
           `)
-          .eq("customer_id", customerData.customer_id);
+          .eq("customer_id", customerData.customer_id)
+          .order("order_date", { ascending: false });
 
         if (!ordersError && ordersData) {
           setOrders(ordersData);
+        }
+
+        // 4b. Fetch Customer Disputes
+        const { data: disputesData, error: disputesError } = await supabase
+          .from("disputes")
+          .select("*")
+          .eq("customer_id", customerData.customer_id);
+
+        if (!disputesError && disputesData) {
+          const mapped: Record<number, OrderDispute> = {};
+          for (const d of disputesData as OrderDispute[]) {
+            mapped[Number(d.order_id)] = d;
+          }
+          setDisputesByOrder(mapped);
+        }
+
+        // 5. Fetch Enrolled Workshops from public.customer_workshop
+        const { data: enrollmentsData, error: enrollmentsError } = await supabase
+          .from("customer_workshop")
+          .select(`
+            customer_id,
+            workshop_id,
+            registration_date,
+            attendee_name,
+            email,
+            phone,
+            requirements,
+            status,
+            cancellation_reason,
+            cancelled_at,
+            workshop (
+              workshop_id,
+              title,
+              image_url,
+              date,
+              venue,
+              category,
+              seats_left,
+              artist (
+                first_name,
+                last_name
+              )
+            )
+          `)
+          .eq("customer_id", customerData.customer_id)
+          .order("registration_date", { ascending: false });
+
+        if (enrollmentsError) {
+          console.error(
+            "Error fetching enrolled workshops:",
+            enrollmentsError.message || enrollmentsError
+          );
+        } else if (enrollmentsData) {
+          setWorkshops(enrollmentsData);
         }
       }
 
@@ -161,6 +337,175 @@ export default function CustomerDashboard() {
     } else {
       console.error("Error removing item:", error.message || error);
     }
+  };
+
+  // Cancel workshop reservation with required reason
+  const handleConfirmCancelWorkshop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancellingEnrollment || !customer || isCancelling) return;
+
+    const trimmedReason = cancelReason.trim();
+    if (!trimmedReason) {
+      setCancelError("Please provide a reason for cancelling your reservation.");
+      return;
+    }
+
+    setIsCancelling(true);
+    setCancelError(null);
+
+    const cancelledAt = new Date().toISOString();
+    const { error } = await supabase
+      .from("customer_workshop")
+      .update({
+        status: "Cancelled",
+        cancellation_reason: trimmedReason,
+        cancelled_at: cancelledAt,
+      })
+      .eq("customer_id", customer.customer_id)
+      .eq("workshop_id", cancellingEnrollment.workshop_id);
+
+    if (error) {
+      setCancelError(error.message || "Failed to cancel reservation.");
+      setIsCancelling(false);
+      return;
+    }
+
+    // Update UI immediately
+    setWorkshops((prev) =>
+      prev.map((item) =>
+        item.workshop_id === cancellingEnrollment.workshop_id
+          ? {
+              ...item,
+              status: "Cancelled",
+              cancellation_reason: trimmedReason,
+              cancelled_at: cancelledAt,
+            }
+          : item
+      )
+    );
+
+    // Send cancellation confirmation email (non-blocking)
+    try {
+      const ws = cancellingEnrollment.workshop;
+      const recipientEmail = cancellingEnrollment.email || customer.email;
+      if (recipientEmail) {
+        const workshopUrl =
+          typeof window !== "undefined"
+            ? `${window.location.origin}/workshops/${cancellingEnrollment.workshop_id}`
+            : undefined;
+
+        await fetch("/api/email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "workshop_reservation_cancelled",
+            recipientEmail,
+            recipientName:
+              cancellingEnrollment.attendee_name ||
+              `${customer.first_name || ""} ${customer.last_name || ""}`.trim(),
+            itemTitle: ws?.title || "ArtVault Workshop",
+            itemLink: workshopUrl,
+            workshopDate: ws?.date || undefined,
+            workshopVenue: ws?.venue || "ArtVault Studio",
+            cancellationReason: trimmedReason,
+          }),
+        });
+      }
+    } catch (emailErr) {
+      console.warn("Cancellation email could not be sent:", emailErr);
+    }
+
+    setIsCancelling(false);
+    setCancellingEnrollment(null);
+    setCancelReason("");
+    setCancelError(null);
+  };
+
+  // Submit a new dispute for an artwork order (only within 7 days)
+  const handleSubmitDispute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!disputingOrder || !customer || isSubmittingDispute) return;
+
+    const trimmedReason = disputeReason.trim();
+    if (!trimmedReason) {
+      setDisputeError("Please describe the issue to open a dispute.");
+      return;
+    }
+
+    const windowInfo = getDisputeWindowInfo(disputingOrder.order_date);
+    if (!windowInfo.canOpen) {
+      setDisputeError("Disputes can only be opened within 7 days of the order date.");
+      return;
+    }
+
+    const artId = disputingOrder.artwork?.art_id ?? disputingOrder.art_id;
+    const artistId = disputingOrder.artwork?.artist_id;
+    if (!artId || !artistId) {
+      setDisputeError("Unable to identify the artwork or artist for this order.");
+      return;
+    }
+
+    setIsSubmittingDispute(true);
+    setDisputeError(null);
+
+    const { data: created, error } = await supabase
+      .from("disputes")
+      .insert({
+        order_id: disputingOrder.order_id,
+        art_id: artId,
+        customer_id: customer.customer_id,
+        artist_id: artistId,
+        reason: trimmedReason,
+        status: "Pending Artist Review",
+      })
+      .select("*")
+      .single();
+
+    if (error || !created) {
+      setDisputeError(error?.message || "Failed to open dispute. Please try again.");
+      setIsSubmittingDispute(false);
+      return;
+    }
+
+    const disputeRecord = created as OrderDispute;
+    setDisputesByOrder((prev) => ({
+      ...prev,
+      [Number(disputingOrder.order_id)]: disputeRecord,
+    }));
+
+    // Notify artist by email (non-blocking)
+    try {
+      const artistObj = disputingOrder.artwork?.artist;
+      const artistEmail = artistObj?.email;
+      if (artistEmail) {
+        const artistName = `${artistObj?.first_name || ""} ${
+          artistObj?.last_name || ""
+        }`.trim();
+        await fetch("/api/email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "dispute_opened",
+            recipientEmail: artistEmail,
+            recipientName: artistName || "Artist",
+            itemTitle: disputingOrder.artwork?.title || "Artwork",
+            orderId: disputingOrder.order_id,
+            disputeReason: trimmedReason,
+            itemLink:
+              typeof window !== "undefined"
+                ? `${window.location.origin}/artist-dashboard`
+                : undefined,
+          }),
+        });
+      }
+    } catch (emailErr) {
+      console.warn("Dispute email could not be sent:", emailErr);
+    }
+
+    setIsSubmittingDispute(false);
+    setDisputingOrder(null);
+    setDisputeReason("");
+    setDisputeError(null);
   };
 
   if (loading) {
@@ -208,6 +553,14 @@ export default function CustomerDashboard() {
               <Video size={15} />
               Browse Workshops
             </Link>
+
+            <Link
+              href="/messages"
+              className="inline-flex items-center gap-2 bg-white hover:bg-purple-50 text-purple-600 border border-purple-200 px-4 py-2.5 rounded-full text-xs font-bold transition shadow-sm"
+            >
+              <MessageCircle size={15} />
+              Messages
+            </Link>
           </div>
         </div>
       </div>
@@ -232,7 +585,9 @@ export default function CustomerDashboard() {
             </div>
             <div>
               <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">My Workshops</p>
-              <h3 className="text-2xl font-bold text-slate-900 mt-0.5">{workshops.length}</h3>
+              <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
+                {workshops.filter((w) => w.status !== "Cancelled").length}
+              </h3>
             </div>
           </div>
 
@@ -316,8 +671,14 @@ export default function CustomerDashboard() {
             ) : (
               orders.map((order) => {
                 const art = order.artwork;
+                const dispute = disputesByOrder[Number(order.order_id)];
+                const windowInfo = getDisputeWindowInfo(order.order_date);
+                const isReversed =
+                  order.status === "Reversed" ||
+                  dispute?.status === "Reverse Approved";
+
                 return (
-                  <div key={order.order_id} className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group">
+                  <div key={order.order_id} className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group flex flex-col">
                     <div className="relative h-48 w-full bg-gray-100 overflow-hidden">
                       <img 
                         src={art?.image_path || "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"} 
@@ -325,21 +686,82 @@ export default function CustomerDashboard() {
                         className="w-full h-full object-cover group-hover:scale-105 transition duration-300" 
                       />
                       {order.status && (
-                        <span className="absolute top-3 left-3 text-[10px] font-bold text-white px-2 py-0.5 rounded-full uppercase tracking-wider bg-purple-600">
-                          {order.status}
+                        <span
+                          className={`absolute top-3 left-3 text-[10px] font-bold text-white px-2.5 py-0.5 rounded-full uppercase tracking-wider ${
+                            isReversed ? "bg-slate-600" : "bg-purple-600"
+                          }`}
+                        >
+                          {isReversed ? "Reversed" : order.status}
                         </span>
                       )}
                     </div>
-                    <div className="p-5 space-y-2">
-                      <h3 className="font-serif font-bold text-base text-slate-900 truncate">{art?.title || "Artwork Order"}</h3>
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-gray-400">
-                          {order.order_date ? new Date(order.order_date).toLocaleDateString() : ""}
-                        </span>
-                        <span className="font-bold text-purple-600">
-                          {Number(order.total_amount || 0).toLocaleString()} LKR
-                        </span>
+                    <div className="p-5 space-y-3 flex-1 flex flex-col justify-between">
+                      <div className="space-y-2">
+                        <h3 className="font-serif font-bold text-base text-slate-900 truncate">{art?.title || "Artwork Order"}</h3>
+                        <div className="flex justify-between items-center text-xs">
+                          <span className="text-gray-400">
+                            {order.order_date ? new Date(order.order_date).toLocaleDateString() : ""}
+                          </span>
+                          <span className="font-bold text-purple-600">
+                            {Number(order.total_amount || 0).toLocaleString()} LKR
+                          </span>
+                        </div>
+
+                        {dispute && (
+                          <div className="p-2.5 rounded-xl border bg-slate-50 border-slate-200 space-y-1.5 text-[11px]">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider ${getDisputeBadgeClasses(
+                                dispute.status
+                              )}`}
+                            >
+                              {dispute.status}
+                            </span>
+                            <p className="text-slate-600">
+                              <strong className="text-slate-700">Your reason:</strong>{" "}
+                              {dispute.reason}
+                            </p>
+                            {dispute.artist_response && (
+                              <p className="text-slate-600">
+                                <strong className="text-slate-700">Artist note:</strong>{" "}
+                                {dispute.artist_response}
+                              </p>
+                            )}
+                            {dispute.admin_response && (
+                              <p className="text-slate-600">
+                                <strong className="text-slate-700">Admin note:</strong>{" "}
+                                {dispute.admin_response}
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </div>
+
+                      {!dispute && (
+                        <div className="pt-3 border-t border-gray-100">
+                          {isReversed ? (
+                            <p className="text-[11px] text-slate-400 font-medium text-center">
+                              Order reversed
+                            </p>
+                          ) : windowInfo.canOpen ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDisputingOrder(order);
+                                setDisputeReason("");
+                                setDisputeError(null);
+                              }}
+                              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-full text-xs font-bold border border-amber-300 text-amber-700 bg-amber-50/70 hover:bg-amber-100 transition cursor-pointer"
+                            >
+                              <ShieldAlert size={13} />
+                              Open Dispute ({windowInfo.daysLeft}d left)
+                            </button>
+                          ) : (
+                            <p className="text-[11px] text-gray-400 text-center">
+                              Dispute window closed (7-day limit)
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -353,16 +775,121 @@ export default function CustomerDashboard() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {workshops.length === 0 ? (
               <div className="col-span-full py-12 text-center bg-white border border-dashed border-gray-200 rounded-2xl">
-                <p className="text-sm text-gray-500">You haven't enrolled in any workshops yet.</p>
+                <p className="text-sm text-gray-500">
+                  You haven&apos;t enrolled in any workshops yet.
+                </p>
+                <Link
+                  href="/workshops"
+                  className="mt-3 inline-block text-xs font-bold text-purple-600 hover:underline"
+                >
+                  Browse Workshops
+                </Link>
               </div>
             ) : (
-              workshops.map((ws) => (
-                <div key={ws.id} className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm">
-                  <div className="p-5">
-                    <h3 className="font-serif font-bold text-base text-slate-900">{ws.title}</h3>
+              workshops.map((enrollment) => {
+                const ws = enrollment.workshop;
+                const isCancelled = enrollment.status === "Cancelled";
+                const instructorName = ws?.artist
+                  ? `${ws.artist.first_name || ""} ${ws.artist.last_name || ""}`.trim()
+                  : null;
+
+                return (
+                  <div
+                    key={enrollment.workshop_id}
+                    className={`bg-white border rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition group flex flex-col ${
+                      isCancelled ? "border-red-100 opacity-90" : "border-gray-100"
+                    }`}
+                  >
+                    <div className="relative h-48 w-full bg-gray-100 overflow-hidden">
+                      <img
+                        src={
+                          ws?.image_url ||
+                          "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119"
+                        }
+                        alt={ws?.title || "Workshop"}
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                      />
+                      <span
+                        className={`absolute top-3 left-3 text-[10px] font-bold text-white px-2.5 py-0.5 rounded-full uppercase tracking-wider ${
+                          isCancelled ? "bg-red-500" : "bg-emerald-600"
+                        }`}
+                      >
+                        {isCancelled ? "Cancelled" : "Confirmed"}
+                      </span>
+                    </div>
+
+                    <div className="p-5 space-y-3 flex-1 flex flex-col justify-between">
+                      <div className="space-y-1.5">
+                        <h3 className="font-serif font-bold text-base text-slate-900 truncate">
+                          {ws?.title || `Workshop #${enrollment.workshop_id}`}
+                        </h3>
+                        {instructorName && (
+                          <p className="text-xs text-gray-500">By {instructorName}</p>
+                        )}
+                        <div className="text-xs text-gray-500 space-y-1 pt-1">
+                          <p className="flex items-center gap-1.5">
+                            <Calendar size={12} className="text-purple-600 shrink-0" />
+                            <span>
+                              {ws?.date
+                                ? new Date(ws.date).toLocaleDateString("en-US", {
+                                    month: "short",
+                                    day: "numeric",
+                                    year: "numeric",
+                                  })
+                                : "TBA"}
+                            </span>
+                          </p>
+                          {ws?.venue && (
+                            <p className="flex items-center gap-1.5 truncate">
+                              <MapPin size={12} className="text-purple-600 shrink-0" />
+                              <span className="truncate">{ws.venue}</span>
+                            </p>
+                          )}
+                          {enrollment.registration_date && (
+                            <p className="text-[11px] text-gray-400">
+                              Registered:{" "}
+                              {new Date(
+                                enrollment.registration_date
+                              ).toLocaleDateString()}
+                            </p>
+                          )}
+                        </div>
+
+                        {isCancelled && enrollment.cancellation_reason && (
+                          <div className="mt-2 p-2.5 rounded-xl bg-red-50 border border-red-100 text-[11px] text-red-700 space-y-0.5">
+                            <p className="font-bold uppercase tracking-wider text-[10px]">
+                              Cancellation Reason
+                            </p>
+                            <p>{enrollment.cancellation_reason}</p>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pt-3 border-t border-gray-100 flex items-center gap-2">
+                        <Link
+                          href={`/workshops/${enrollment.workshop_id}`}
+                          className="flex-1 text-center px-3 py-2 rounded-full text-xs font-bold border border-purple-200 text-purple-600 hover:bg-purple-50 transition"
+                        >
+                          View Workshop
+                        </Link>
+                        {!isCancelled && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancellingEnrollment(enrollment);
+                              setCancelReason("");
+                              setCancelError(null);
+                            }}
+                            className="flex-1 text-center px-3 py-2 rounded-full text-xs font-bold border border-red-200 text-red-600 hover:bg-red-50 transition cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
@@ -474,6 +1001,189 @@ export default function CustomerDashboard() {
         )}
 
       </div>
+
+      {/* Open Artwork Dispute Modal */}
+      {disputingOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-4"
+          onClick={() => {
+            if (!isSubmittingDispute) setDisputingOrder(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Open artwork order dispute"
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <ShieldAlert size={18} className="text-amber-600" />
+                  Open Dispute
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Order #{disputingOrder.order_id} &middot;{" "}
+                  {disputingOrder.artwork?.title || "Artwork"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDisputingOrder(null)}
+                disabled={isSubmittingDispute}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 leading-relaxed">
+              Because artists handle shipping directly, your dispute goes to the{" "}
+              <strong>artist first</strong>. If the artist approves it with an
+              acceptable reason, our <strong>Admin team</strong> reviews and approves
+              the reverse order.
+            </div>
+
+            {disputeError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                <AlertCircle size={15} className="shrink-0" />
+                <span>{disputeError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitDispute} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Describe the Issue *
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={disputeReason}
+                  onChange={(e) => setDisputeReason(e.target.value)}
+                  placeholder="E.g. Damaged during delivery, wrong artwork received, item not delivered..."
+                  disabled={isSubmittingDispute}
+                  className="w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-800 focus:outline-none focus:border-amber-500 resize-none disabled:opacity-50"
+                />
+              </div>
+
+              <div className="flex items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDisputingOrder(null)}
+                  disabled={isSubmittingDispute}
+                  className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold uppercase tracking-wider hover:bg-slate-50 transition cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingDispute || !disputeReason.trim()}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {isSubmittingDispute ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      Submitting...
+                    </>
+                  ) : (
+                    "Submit Dispute"
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Cancel Workshop Reservation Modal */}
+      {cancellingEnrollment && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-4"
+          onClick={() => {
+            if (!isCancelling) setCancellingEnrollment(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cancel workshop reservation"
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Cancel Reservation
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {cancellingEnrollment.workshop?.title || "Workshop"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancellingEnrollment(null)}
+                disabled={isCancelling}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {cancelError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                <AlertCircle size={15} className="shrink-0" />
+                <span>{cancelError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmCancelWorkshop} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Reason for Cancellation *
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="Let us know why you're cancelling your seat..."
+                  disabled={isCancelling}
+                  className="w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-800 focus:outline-none focus:border-red-400 resize-none disabled:opacity-50"
+                />
+              </div>
+
+              <div className="flex items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCancellingEnrollment(null)}
+                  disabled={isCancelling}
+                  className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold uppercase tracking-wider hover:bg-slate-50 transition cursor-pointer disabled:opacity-50"
+                >
+                  Keep Reservation
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCancelling || !cancelReason.trim()}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {isCancelling ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      Cancelling...
+                    </>
+                  ) : (
+                    "Confirm Cancel"
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

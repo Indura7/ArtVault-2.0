@@ -9,7 +9,8 @@ import {
   CheckSquare, 
   DollarSign, 
   Send, 
-  Calendar 
+  Calendar,
+  ShieldAlert
 } from 'lucide-react';
 
 // Supabase Connection
@@ -30,6 +31,7 @@ import ModerationTab from '@/components/tabs/moderationtab';
 import FinancialsTab from '@/components/tabs/financialstab';
 import BroadcastTab from '@/components/tabs/broadcasttab';
 import SettingsTab from '@/components/tabs/settingtab';
+import ManageDisputesTab from '@/components/tabs/managedisputestab';
 
 export default function AdminDashboardPage() {
   // Auth & UI States
@@ -72,6 +74,7 @@ export default function AdminDashboardPage() {
   const [financialOrders, setFinancialOrders] = useState([]);
   const [messages, setMessages] = useState([]);
   const [workshops, setWorkshops] = useState([]);
+  const [disputes, setDisputes] = useState([]);
   const [chartData, setChartData] = useState([]);
   const [stats, setStats] = useState({
     totalRevenue: '$0',
@@ -101,7 +104,8 @@ export default function AdminDashboardPage() {
         salesRes,
         allArtworksRes,
         messagesRes,
-        workshopsRes
+        workshopsRes,
+        disputesRes
       ] = await Promise.all([
         supabase.from('artist').select(`
           artist_id,
@@ -149,7 +153,26 @@ export default function AdminDashboardPage() {
           artist:artist_id ( first_name, last_name )
         `),
 
-        supabase.from('workshop').select('*').order('date', { ascending: true })
+        supabase.from('workshop').select('*').order('date', { ascending: true }),
+
+        supabase.from('disputes').select(`
+          id,
+          order_id,
+          art_id,
+          customer_id,
+          artist_id,
+          reason,
+          status,
+          artist_response,
+          artist_responded_at,
+          admin_response,
+          admin_responded_at,
+          created_at,
+          artwork:art_id ( title, image_path, price ),
+          customer:customer_id ( first_name, last_name, email ),
+          artist:artist_id ( first_name, last_name, email ),
+          orders:order_id ( order_date, total_amount, status )
+        `).order('created_at', { ascending: false })
       ]);
 
       const formattedArtists = (artistsRes.data || []).map(a => ({
@@ -213,6 +236,28 @@ export default function AdminDashboardPage() {
         status: w.status || 'Upcoming'
       }));
       setWorkshops(formattedWorkshops);
+
+      const formattedDisputes = (disputesRes.data || []).map(d => ({
+        id: d.id,
+        order_id: d.order_id,
+        art_id: d.art_id,
+        customer_id: d.customer_id,
+        artist_id: d.artist_id,
+        reason: d.reason,
+        status: d.status,
+        artistResponse: d.artist_response || '',
+        adminResponse: d.admin_response || '',
+        artworkTitle: d.artwork?.title || `Artwork #${d.art_id}`,
+        artworkImage: d.artwork?.image_path || '',
+        amount: d.orders?.total_amount ?? d.artwork?.price ?? 0,
+        orderDate: d.orders?.order_date ? new Date(d.orders.order_date).toLocaleDateString() : 'N/A',
+        createdDate: d.created_at ? new Date(d.created_at).toLocaleDateString() : 'N/A',
+        customerName: d.customer ? `${d.customer.first_name || ''} ${d.customer.last_name || ''}`.trim() || 'Customer' : 'Customer',
+        customerEmail: d.customer?.email || '',
+        artistName: d.artist ? `${d.artist.first_name || ''} ${d.artist.last_name || ''}`.trim() || 'Artist' : 'Artist',
+        artistEmail: d.artist?.email || '',
+      }));
+      setDisputes(formattedDisputes);
 
       const totalRev = (ordersRes.data || []).reduce((sum, order) => sum + Number(order.total_amount || 0), 0);
       const totalSold = ordersRes.data ? ordersRes.data.length : 0;
@@ -375,6 +420,77 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const notifyDisputeDecision = (dispute, status, note) => {
+    const targets = [
+      { email: dispute.customerEmail, name: dispute.customerName },
+      { email: dispute.artistEmail, name: dispute.artistName },
+    ];
+    targets.forEach((recipient) => {
+      if (!recipient.email) return;
+      fetch('/api/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'dispute_admin_decision',
+          recipientEmail: recipient.email,
+          recipientName: recipient.name,
+          itemTitle: dispute.artworkTitle,
+          orderId: dispute.order_id,
+          disputeStatus: status,
+          disputeReason: note || dispute.artistResponse || '',
+        }),
+      }).catch((err) => console.error('Dispute email failed:', err));
+    });
+  };
+
+  const handleApproveReverseOrder = async (dispute, adminNote) => {
+    try {
+      const { error } = await supabase
+        .from('disputes')
+        .update({
+          status: 'Reverse Approved',
+          admin_response: adminNote || 'Reverse order approved based on artist reason.',
+          admin_responded_at: new Date().toISOString(),
+        })
+        .eq('id', dispute.id);
+
+      if (error) throw error;
+
+      notifyDisputeDecision(
+        dispute,
+        'Reverse Approved',
+        adminNote || 'Reverse order approved based on artist reason.'
+      );
+      showToast(`Order #${dispute.order_id} reversed successfully!`);
+      fetchDashboardData();
+    } catch (err) {
+      console.error('Reverse order approval error:', err);
+      showToast(`Failed to approve reverse order: ${err.message}`, 'error');
+    }
+  };
+
+  const handleRejectReverseOrder = async (dispute, adminNote) => {
+    try {
+      const { error } = await supabase
+        .from('disputes')
+        .update({
+          status: 'Admin Rejected',
+          admin_response: adminNote,
+          admin_responded_at: new Date().toISOString(),
+        })
+        .eq('id', dispute.id);
+
+      if (error) throw error;
+
+      notifyDisputeDecision(dispute, 'Admin Rejected', adminNote);
+      showToast(`Reverse order rejected for Order #${dispute.order_id}`, 'error');
+      fetchDashboardData();
+    } catch (err) {
+      console.error('Reverse order reject error:', err);
+      showToast(`Failed to reject reverse order: ${err.message}`, 'error');
+    }
+  };
+
   const exportToCSV = (data, filename) => {
     if (!data || data.length === 0) {
       showToast('No data available to export', 'error');
@@ -426,6 +542,7 @@ export default function AdminDashboardPage() {
     { name: 'Manage Artworks', icon: Palette },
     { name: 'Manage Workshops', icon: Calendar },
     { name: 'Artwork Moderation', icon: CheckSquare },
+    { name: 'Manage Disputes', icon: ShieldAlert },
     { name: 'Financial & Payouts', icon: DollarSign },
     { name: 'Broadcast & Messages', icon: Send },
     { name: 'Settings', icon: Settings },
@@ -537,6 +654,17 @@ export default function AdminDashboardPage() {
                 handleApprove={handleApprove}
                 handleReject={handleReject}
                 setSelectedModerationItem={setSelectedModerationItem}
+              />
+            )}
+
+            {activeTab === 'Manage Disputes' && (
+              <ManageDisputesTab
+                darkMode={darkMode}
+                disputes={disputes}
+                searchTerm={searchTerm}
+                setSearchTerm={setSearchTerm}
+                onApproveReverseOrder={handleApproveReverseOrder}
+                onRejectReverseOrder={handleRejectReverseOrder}
               />
             )}
 

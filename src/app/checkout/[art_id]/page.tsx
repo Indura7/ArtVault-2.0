@@ -143,6 +143,7 @@ export default function CheckoutPage({ params }: { params: Promise<{ art_id: str
       });
       const hashData = await hashResponse.json();
 
+    
       const payment = {
         sandbox: true,
         merchant_id: "1237631",
