@@ -97,6 +97,10 @@ export default function CreateWorkshopPage() {
 
       // 1. Upload Cover Image to Supabase Storage (If selected)
       if (imageFile) {
+        if (imageFile.size > 5 * 1024 * 1024) {
+          setIsSubmitting(false);
+          return alert('Image size must be 5MB or less.');
+        }
         const fileExt = imageFile.name.split('.').pop() || 'jpg';
         const fileName = `${Date.now()}.${fileExt}`;
         const filePath = fileName;

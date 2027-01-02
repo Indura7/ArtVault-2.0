@@ -1,13 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import Image from "next/image";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Calendar, User, Bell, Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
-import FavoriteButton from "@/components/modules/artworks/likecount";
 import NewsletterSignup from "@/components/modules/subscribe/subscribe";
 
 // --- MAIN HOME PAGE COMPONENT ---
