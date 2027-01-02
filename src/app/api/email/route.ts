@@ -17,6 +17,7 @@ interface EmailPayload {
     | 'dispute_opened'
     | 'dispute_artist_decision'
     | 'dispute_admin_decision'
+    | 'order_shipped'
     | 'custom';
   subject?: string;
   message?: string;
@@ -33,6 +34,8 @@ interface EmailPayload {
   orderId?: number | string;
   disputeStatus?: string;
   disputeReason?: string;
+  courierName?: string;
+  trackingNumber?: string;
 }
 
 export async function POST(request: Request) {
@@ -55,6 +58,8 @@ export async function POST(request: Request) {
       orderId,
       disputeStatus,
       disputeReason,
+      courierName,
+      trackingNumber,
     } = body;
 
     const imageBlock = imageUrl
@@ -228,6 +233,52 @@ export async function POST(request: Request) {
 
       return NextResponse.json(
         { message: `Dispute email sent to ${recipientEmail}.` },
+        { status: 200 }
+      );
+    }
+
+    // Direct single-recipient email when artist marks an order as shipped
+    if (type === 'order_shipped') {
+      if (!recipientEmail) {
+        return NextResponse.json(
+          { error: 'recipientEmail is required for shipping emails.' },
+          { status: 400 }
+        );
+      }
+
+      const greetingName = recipientName || 'Customer';
+      const emailSubject = `Your ArtVault Order #${orderId || ''} Has Been Shipped! 📦`;
+      const emailHtml = `
+        <div style="font-family:Arial,sans-serif;padding:24px;color:#1e293b;max-width:600px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="color:#7c3aed;margin-top:0;">Your Artwork Is on the Way!</h2>
+          <p>Hi ${greetingName},</p>
+          <p>Great news! Your order for <strong>${itemTitle || 'your artwork'}</strong> (Order #${orderId || 'N/A'}) has been marked as <strong>Shipped</strong> by the artist.</p>
+          ${
+            courierName || trackingNumber
+              ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px;margin:16px 0;font-size:14px;">
+                  ${courierName ? `<p style="margin:4px 0;"><strong>Courier:</strong> ${courierName}</p>` : ''}
+                  ${trackingNumber ? `<p style="margin:4px 0;"><strong>Tracking Number:</strong> ${trackingNumber}</p>` : ''}
+                </div>`
+              : ''
+          }
+          ${
+            itemLink
+              ? `<p style="margin-top:24px;"><a href="${itemLink}" style="background:#7c3aed;color:#fff;padding:12px 24px;border-radius:25px;text-decoration:none;font-weight:bold;display:inline-block;">View Order in Dashboard</a></p>`
+              : ''
+          }
+          <p style="font-size:12px;color:#64748b;margin-top:32px;">Thank you for supporting independent artists on ArtVault.</p>
+        </div>
+      `;
+
+      await transporter.sendMail({
+        from: `"ArtVault" <${process.env.EMAIL_USER}>`,
+        to: recipientEmail,
+        subject: emailSubject,
+        html: emailHtml,
+      });
+
+      return NextResponse.json(
+        { message: `Shipping email sent to ${recipientEmail}.` },
         { status: 200 }
       );
     }

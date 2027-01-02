@@ -1,20 +1,20 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import Image from "next/image";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Calendar, User, Bell, Loader2 } from "lucide-react";
+import Image from "next/image";
+import { ArrowLeft, ArrowRight, Calendar, User, Bell, Loader2, Sparkles } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
-import FavoriteButton from "@/components/modules/artworks/likecount";
 import NewsletterSignup from "@/components/modules/subscribe/subscribe";
+import SliderComponent from "@/components/modules/home/slider";
 
 // --- MAIN HOME PAGE COMPONENT ---
 export default function Home() {
   const [dbArtworks, setDbArtworks] = useState<any[]>([]);
   const [dbArtists, setDbArtists] = useState<any[]>([]);
   const [dbWorkshops, setDbWorkshops] = useState<any[]>([]);
+  const [heroArtworkIndex, setHeroArtworkIndex] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -32,7 +32,7 @@ export default function Home() {
             first_name,
             last_name
           )
-        `).in('status', ['Approved', 'Sold']),
+        `).eq("status", "Approved"),
         supabase.from("artist").select("*"),
         supabase.from("workshop").select("*"),
       ]);
@@ -46,6 +46,48 @@ export default function Home() {
     loadHomeData();
   }, []);
 
+  const heroArtworks = dbArtworks.length > 0
+    ? dbArtworks
+    : [
+        {
+          art_id: null,
+          title: "Coastal Light",
+          image_path: "https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5",
+          price: null,
+        },
+        {
+          art_id: null,
+          title: "Still Water",
+          image_path: "https://images.unsplash.com/photo-1577083552431-6e5fd01aa342",
+          price: null,
+        },
+        {
+          art_id: null,
+          title: "The Old Quarter",
+          image_path: "https://images.unsplash.com/photo-1578301978693-85fa9c0320b9",
+          price: null,
+        },
+      ];
+  const currentHeroArtworkIndex = heroArtworkIndex % heroArtworks.length;
+  const activeHeroArtwork = heroArtworks[currentHeroArtworkIndex];
+  const activeHeroArtworkId =
+    activeHeroArtwork.art_id || activeHeroArtwork.id || activeHeroArtwork.artwork_id;
+  const heroPreviews = [1, 2]
+    .map((offset) => ({
+      artwork: heroArtworks[(currentHeroArtworkIndex + offset) % heroArtworks.length],
+      offset,
+    }))
+    .filter(({ artwork }) => artwork !== activeHeroArtwork);
+
+  useEffect(() => {
+    const artworkCount = heroArtworks.length;
+    const interval = window.setInterval(() => {
+      setHeroArtworkIndex((index) => (index + 1) % artworkCount);
+    }, 5000);
+
+    return () => window.clearInterval(interval);
+  }, [heroArtworks.length]);
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-white">
@@ -58,34 +100,140 @@ export default function Home() {
     <div className="min-h-screen bg-white text-gray-800 font-sans">
       
       {/* HERO SECTION */}
-      <section className="relative py-20 px-6 text-center overflow-hidden">
-        <div 
-          className="absolute inset-0 bg-cover bg-center bg-no-repeat"
-          style={{ backgroundImage: "url('/assets/images/home_bg.png')" }}
-        />
+      <section className="relative isolate overflow-hidden bg-gradient-to-br from-white via-white to-fuchsia-50/70">
+        <div className="pointer-events-none absolute -right-24 -top-28 h-96 w-96 rounded-full bg-violet-200/30 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-40 left-1/4 h-96 w-96 rounded-full bg-pink-100/50 blur-3xl" />
 
-        <div className="max-w-3xl mx-auto z-10 relative">
-          <span className="text-xs font-semibold tracking-widest text-indigo-600 uppercase">
-            Discover Beautiful Art
-          </span>
-          <h1 className="text-5xl font-serif text-gray-900 mt-2">
-            Art That <span className="text-pink-500 italic">Inspires You</span>
-          </h1>
-          <p className="mt-4 text-gray-700 max-w-xl mx-auto text-sm leading-relaxed">
-            Explore original artworks, connect with talented artists, and join exciting workshops in a secure, curated digital gallery experience.
-          </p>
-          <div className="mt-8 flex justify-center gap-4">
-            <Link href="/artworks" className="inline-block">
-              <button className="px-6 py-3 bg-indigo-700 text-white text-xs font-semibold tracking-wider rounded-md hover:bg-indigo-800 transition shadow-md cursor-pointer">
-                EXPLORE GALLERY
-              </button>
-            </Link>
-
-            <Link href="/workshops" className="inline-block">
-              <button className="px-6 py-3 border border-gray-300 bg-white/90 text-gray-700 text-xs font-semibold tracking-wider rounded-md hover:bg-white transition shadow-sm cursor-pointer">
+        <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-6 py-16 sm:py-5 lg:grid-cols-[0.9fr_1.1fr] lg:gap-10 lg:py-5">
+          <div className="relative z-10">
+            <span className="mb-5 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-indigo-700">
+              <Sparkles size={15} />
+              Discover authentic artworks
+            </span>
+            <h1 className="max-w-xl font-serif text-5xl leading-[1.05] text-gray-900 sm:text-6xl lg:text-6xl">
+              Your next favorite local artist 
+              <span className="block bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-500 bg-clip-text pb-2 italic text-transparent">
+                is closer than you think
+              </span>
+            </h1>
+            <p className="mt-5 max-w-lg text-base leading-7 text-slate-600">
+              “Creativity is allowing yourself to make mistakes. Art is knowing which ones to keep.” — Scott Adams
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link
+                href="/artworks"
+                className="group inline-flex items-center gap-2 rounded-lg bg-indigo-700 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-indigo-200 transition hover:-translate-y-0.5 hover:bg-indigo-800 hover:shadow-xl"
+              >
+                Explore Gallery
+                <ArrowRight size={17} className="transition-transform group-hover:translate-x-1" />
+              </Link>
+              <Link
+                href="/workshops"
+                className="inline-flex items-center rounded-lg border border-indigo-200 bg-white/80 px-6 py-3.5 text-sm font-semibold text-slate-800 transition hover:-translate-y-0.5 hover:border-indigo-400 hover:bg-white"
+              >
                 View Workshops
-              </button>
+              </Link>
+            </div>
+            <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-indigo-100 pt-5 text-xs font-medium text-slate-500">
+              <span>Moderated originals</span>
+              <span className="hidden h-1 w-1 rounded-full bg-fuchsia-400 sm:block" />
+              <span>Direct studio pricing</span>
+              <span className="hidden h-1 w-1 rounded-full bg-fuchsia-400 sm:block" />
+              <span>Live artist chat</span>
+            </div>
+          </div>
+
+          <div className="relative mx-auto w-full max-w-2xl pb-12 pt-5 sm:px-7 sm:pb-14">
+            <Link
+              href={activeHeroArtworkId ? `/artworks/${activeHeroArtworkId}` : "/artworks"}
+              className="group relative block aspect-[1.12] overflow-hidden rounded-2xl border border-violet-100 bg-white p-3 shadow-[0_24px_70px_-28px_rgba(79,70,229,0.38)] transition duration-500 hover:-translate-y-1 hover:shadow-[0_30px_80px_-28px_rgba(79,70,229,0.48)] sm:p-4"
+            >
+              <div className="relative h-full overflow-hidden rounded-lg bg-slate-100">
+                <Image
+                  key={activeHeroArtwork.image_path || activeHeroArtwork.image || activeHeroArtwork.photo}
+                  src={
+                    activeHeroArtwork.image_path ||
+                    activeHeroArtwork.image ||
+                    activeHeroArtwork.photo ||
+                    "https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5"
+                  }
+                  alt={activeHeroArtwork.title || "Featured artwork"}
+                  fill
+                  priority
+                  sizes="(max-width: 1024px) 90vw, 50vw"
+                  className="artwork-change-fade object-cover transition duration-700 group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/55 via-transparent to-transparent" />
+                {/* <div className="absolute inset-x-0 bottom-0 flex justify-end p-5 sm:p-7">
+                  {activeHeroArtwork.price && (
+                    <span className="rounded-full bg-slate-950/60 px-3 py-1.5 text-sm font-semibold text-white backdrop-blur">
+                      LKR {Number(activeHeroArtwork.price).toLocaleString()}
+                    </span>
+                  )}
+                </div> */}
+              </div>
             </Link>
+
+            {heroPreviews.map(({ artwork, offset }) => {
+              const artworkImage =
+                artwork.image_path ||
+                artwork.image ||
+                artwork.photo ||
+                "https://images.unsplash.com/photo-1577083552431-6e5fd01aa342";
+
+              return (
+                <button
+                  type="button"
+                  key={artwork.art_id || artwork.title || offset}
+                  onClick={() =>
+                    setHeroArtworkIndex(
+                      (currentHeroArtworkIndex + offset) % heroArtworks.length,
+                    )
+                  }
+                  aria-label={`Feature ${artwork.title || artwork.name || "artwork"}`}
+                  className={`absolute z-10 hidden w-48 rounded-xl border border-violet-100 bg-white p-2 shadow-xl shadow-indigo-950/10 transition duration-300 hover:-translate-y-2 hover:scale-[1.03] sm:block ${
+                    offset === 1
+                      ? "-right-1 top-0 sm:right-0 lg:-right-4"
+                      : "bottom-0 left-0 sm:left-0 lg:-left-4"
+                  }`}
+                >
+                  <div className="relative h-28 overflow-hidden rounded-lg bg-slate-100">
+                    <Image
+                      key={currentHeroArtworkIndex}
+                      src={artworkImage}
+                      alt={artwork.title || "Artwork preview"}
+                      fill
+                      sizes="192px"
+                      className="artwork-change-fade object-cover"
+                    />
+                  </div>
+                </button>
+              );
+            })}
+
+            <div className="absolute bottom-0 right-0 z-20 flex items-center gap-2 rounded-full border border-violet-100 bg-white/90 p-1.5 shadow-lg backdrop-blur">
+              <button
+                type="button"
+                aria-label="Previous featured artwork"
+                onClick={() =>
+                  setHeroArtworkIndex((index) => (index - 1 + heroArtworks.length) % heroArtworks.length)
+                }
+                className="rounded-full p-2 text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700"
+              >
+                <ArrowLeft size={16} />
+              </button>
+              <span className="min-w-10 text-center text-xs font-semibold tabular-nums text-slate-500">
+                {String(currentHeroArtworkIndex + 1).padStart(2, "0")} / {String(heroArtworks.length).padStart(2, "0")}
+              </span>
+              <button
+                type="button"
+                aria-label="Next featured artwork"
+                onClick={() => setHeroArtworkIndex((index) => (index + 1) % heroArtworks.length)}
+                className="rounded-full p-2 text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700"
+              >
+                <ArrowRight size={16} />
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -99,74 +247,7 @@ export default function Home() {
           </Link>
         </div>
 
-        {dbArtworks.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
-            {dbArtworks.map((art: any, index: number) => {
-              const artworkId = art.art_id || art.id || art.artwork_id;
-              const artistName = art.artist
-                ? `${art.artist.first_name || ""} ${art.artist.last_name || ""}`.trim()
-                : art.artist_name || "Unknown Artist";
-
-              return (
-                <div 
-                  key={artworkId || index} 
-                  className="border border-gray-100 rounded-lg overflow-hidden shadow-sm hover:shadow-md transition bg-white flex flex-col justify-between group relative"
-                >
-          
-                  {/* Clickable Card Link -> Routes to /artworks/[id] */}
-                  <Link href={`/artworks/${artworkId}`} className="block flex-1">
-                    <div className="relative h-64 bg-gray-100 overflow-hidden">
-                      <img 
-                        src={art.image_path || art.image || art.photo || "https://images.unsplash.com/photo-1541701494587-cb58502866ab"} 
-                        alt={art.title || "Artwork"} 
-                        className="w-full h-full object-cover group-hover:scale-105 transition duration-500" 
-                      />
-                      {/* {art.status && (
-                        <span className="absolute top-3 left-3 text-[10px] font-bold text-white px-2 py-0.5 rounded-full uppercase tracking-wider bg-blue-600">
-                          {art.status}
-                        </span>
-                      )} */}
-                    </div>
-                    
-                    <div className="p-4">
-                      <span className="text-[10px] font-bold text-gray-400 tracking-wider uppercase block mb-1">
-                        {art.category || art.genre || "PAINTING"}
-                      </span>
-                      <h3 className="font-serif font-bold text-gray-800 text-base group-hover:text-indigo-600 transition truncate">
-                        {art.title || art.name}
-                      </h3>
-                      <p className="text-xs text-gray-500 mb-1 truncate">
-                        by {artistName}
-                      </p>
-                    </div>
-                  </Link>
-
-                  {/* Card Footer */}
-                  <div className="p-4 pt-0">
-                    <div className="flex justify-between items-center pt-2 border-t border-gray-50">
-                      <span className="font-semibold text-sm text-gray-900">
-                        {art.price ? `${Number(art.price).toLocaleString()} LKR` : "Inquire for Price"}
-                      </span>
-                      
-                      <Link 
-                        href={`/artworks/${artworkId}`}
-                        className="text-xs font-bold text-indigo-600 hover:underline uppercase tracking-wider"
-                      >
-                        View
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="text-center py-8 bg-gray-50 rounded-lg border border-dashed border-gray-200">
-            <p className="text-sm text-gray-500">
-              No artworks found in database table <code className="text-xs bg-gray-200 px-1 py-0.5 rounded">artwork</code>.
-            </p>
-          </div>
-        )}
+        <SliderComponent />
       </section>
 
       {/* 2. MEET OUR ARTISTS FROM DATABASE (UPDATED LINK NAVIGATION) */}
@@ -322,8 +403,9 @@ export default function Home() {
       </section>
 
       {/* CTA BANNER */}
-      <section className="bg-gradient-to-r from-indigo-900 via-purple-700 to-pink-500 text-white py-16 px-6 text-center">
-        <div className="max-w-2xl mx-auto flex flex-col items-center">
+     <section className="relative bg-[url('/assets/images/home_bg.png')] bg-cover bg-center bg-no-repeat text-white py-16 px-6 text-center">
+        <div className="absolute inset-0 bg-gradient-to-r from-indigo-100/80 via-purple-500/70 to-pink-100/70"></div>
+        <div className="max-w-2xl mx-auto flex flex-col items-center relative z-10">
           <div className="w-12 h-12 bg-white/20 rounded-full flex items-center justify-center mb-4 backdrop-blur-md">
             <Bell size={20} className="text-white" />
           </div>

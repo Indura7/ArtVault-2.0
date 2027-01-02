@@ -13,6 +13,7 @@ interface ArtworkProps {
     medium?: { medium_name: string };
     image_path: string;
     price: number;
+    status?: string;
     artist?: { first_name: string; last_name: string };
   };
 }
@@ -39,7 +40,7 @@ export default function ArtworkCard({ artwork }: ArtworkProps) {
 
     <div className="card bg-white rounded-lg border border-gray-400 overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-200">
       {/* Artwork Image */}
-      <div /* className="relative w-full h-64 bg-gray-100" */>
+      <div className="relative">
         <Image
           src={artwork.image_path}
           alt={artwork.title}
@@ -49,6 +50,11 @@ export default function ArtworkCard({ artwork }: ArtworkProps) {
           quality={10}
           className="w-full h-auto block rounded-t-lg"
         />
+        {(artwork.status || "").toLowerCase() === "sold" && (
+          <span className="absolute top-2 left-2 rounded-full bg-gray-600/90 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
+            Sold
+          </span>
+        )}
       </div>
       
       <div className="p-3 space-y-1 bg-white" >

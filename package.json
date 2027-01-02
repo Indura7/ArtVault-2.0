@@ -18,7 +18,9 @@
     "nodemailer": "^10.6.11",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "react-slick": "^0.31.0",
     "recharts": "^3.11.3",
+    "slick-carousel": "^2.0.0",
     "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {
@@ -26,6 +28,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/react-slick": "^0.23.13",
     "autoprefixer": "^10.5.4",
     "babel-plugin-react-compiler": "1.0.0",
     "eslint": "^9",
