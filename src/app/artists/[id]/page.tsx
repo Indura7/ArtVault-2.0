@@ -49,7 +49,7 @@ export default function IndividualArtistDetailPage(props: PageProps) {
     tags: ['CONTEMPORARY'],
     bio: 'Visual artist creating unique contemporary works.',
     artworksCount: 0,
-    followersCount: '1.2k',
+    followersCount: 0,
     location: 'Global',
     artworks: [],
   });
@@ -59,6 +59,20 @@ export default function IndividualArtistDetailPage(props: PageProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [isToggling, setIsToggling] = useState(false);
+
+  const fetchFollowerCount = async (artistId: string | number): Promise<number> => {
+    const { count, error } = await supabase
+      .from('follower')
+      .select('*', { count: 'exact', head: true })
+      .eq('artist_id', artistId);
+
+    if (error) {
+      console.warn('[follower count] lookup failed:', error.message);
+      return 0;
+    }
+
+    return count ?? 0;
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -121,25 +135,23 @@ export default function IndividualArtistDetailPage(props: PageProps) {
 
         const targetId = dbArtist.artist_id ?? dbArtist.id ?? cleanSlug;
 
+        const [artworkRes, realFollowersCount] = await Promise.all([
+          supabase.from('artwork').select('*').eq('artist_id', targetId),
+          fetchFollowerCount(targetId),
+        ]);
+
         let dbArtworks: any[] = [];
-        {
-          const { data, error } = await supabase
+        if (artworkRes.error) {
+          console.warn('[artwork lookup] eq(artist_id) failed:', artworkRes.error.message);
+        } else if (artworkRes.data && artworkRes.data.length > 0) {
+          dbArtworks = artworkRes.data;
+        } else {
+          const { data: retryData, error: retryErr } = await supabase
             .from('artwork')
             .select('*')
-            .eq('artist_id', targetId);
-
-          if (error) {
-            console.warn('[artwork lookup] eq(artist_id) failed:', error.message);
-          } else if (data && data.length > 0) {
-            dbArtworks = data;
-          } else {
-            const { data: retryData, error: retryErr } = await supabase
-              .from('artwork')
-              .select('*')
-              .eq('artist_id', String(targetId));
-            if (retryErr) console.warn('[artwork lookup] retry failed:', retryErr.message);
-            dbArtworks = retryData || [];
-          }
+            .eq('artist_id', String(targetId));
+          if (retryErr) console.warn('[artwork lookup] retry failed:', retryErr.message);
+          dbArtworks = retryData || [];
         }
 
         if (!isMounted) return;
@@ -176,34 +188,33 @@ export default function IndividualArtistDetailPage(props: PageProps) {
           tags: dbArtist.category ? [dbArtist.category.toUpperCase()] : ['CONTEMPORARY'],
           bio: dbArtist.bio || 'Passionate visual creator exploring modern art.',
           artworksCount: formattedArtworks.length || dbArtist.artworks_count || 0,
-          followersCount: dbArtist.followers_count || '1.2k',
+          followersCount: realFollowersCount,
           location: dbArtist.location || 'Global Studio',
           artworks: formattedArtworks,
         });
 
         // --- Check Initial Follow Status ---
         const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
+        if (user && isMounted) {
           const { data: customerData } = await supabase
             .from('customer')
             .select('customer_id')
             .eq('auth_id', user.id)
             .maybeSingle();
 
-          if (customerData) {
+          if (customerData && isMounted) {
             const { data: followRecord } = await supabase
               .from('follower')
-              .select('*')
+              .select('customer_id')
               .eq('customer_id', customerData.customer_id)
               .eq('artist_id', targetId)
               .maybeSingle();
 
-            if (followRecord) {
+            if (followRecord && isMounted) {
               setIsFollowing(true);
             }
           }
         }
-
       } catch (err) {
         console.error('Error loading artist details:', err);
       } finally {
@@ -226,7 +237,7 @@ export default function IndividualArtistDetailPage(props: PageProps) {
     try {
       const { data: { user }, error: authError } = await supabase.auth.getUser();
       if (authError || !user) {
-        alert('Please log in as a customer to follow artists.');
+        alert('Please log in to follow artists.');
         return;
       }
 
@@ -245,7 +256,6 @@ export default function IndividualArtistDetailPage(props: PageProps) {
       const targetArtistId = artist.id;
 
       if (isFollowing) {
-        // Unfollow (Delete)
         const { error: deleteError } = await supabase
           .from('follower')
           .delete()
@@ -255,7 +265,6 @@ export default function IndividualArtistDetailPage(props: PageProps) {
         if (deleteError) throw deleteError;
         setIsFollowing(false);
       } else {
-        // Follow (Insert)
         const { error: insertError } = await supabase
           .from('follower')
           .insert([
@@ -268,6 +277,9 @@ export default function IndividualArtistDetailPage(props: PageProps) {
         if (insertError) throw insertError;
         setIsFollowing(true);
       }
+
+      const updatedCount = await fetchFollowerCount(targetArtistId);
+      setArtist((prev: any) => ({ ...prev, followersCount: updatedCount }));
     } catch (err: any) {
       console.error('Error toggling follow:', err);
       alert(`Action failed: ${err.message}`);
@@ -401,7 +413,7 @@ export default function IndividualArtistDetailPage(props: PageProps) {
                 Followers
               </span>
               <span className="text-xl font-extrabold text-slate-900">
-                {artist.followersCount}
+                {Number(artist.followersCount || 0).toLocaleString()}
               </span>
             </div>
           </div>
