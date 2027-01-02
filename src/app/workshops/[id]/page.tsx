@@ -18,6 +18,7 @@ import MessageArtistButton from '@/components/modules/chat/message-artist-button
 
 interface ArtistInfo {
   artist_id?: number;
+  auth_id?: string;
   first_name?: string;
   last_name?: string;
   bio?: string;
@@ -98,6 +99,7 @@ export default function WorkshopDetailPage({ params }: { params: Promise<{ id: s
   const [instructor, setInstructor] = useState<ArtistInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [isArtistAccount, setIsArtistAccount] = useState(false);
+  const [canReplyToQuestions, setCanReplyToQuestions] = useState(false);
   const [isAlreadyRegistered, setIsAlreadyRegistered] = useState(false);
   const [checkingEnrollment, setCheckingEnrollment] = useState(true);
 
@@ -139,7 +141,7 @@ export default function WorkshopDetailPage({ params }: { params: Promise<{ id: s
         if (!artistObj && data.artist_id) {
           const { data: artistRow } = await supabase
             .from('artist')
-            .select('artist_id, first_name, last_name, bio, profile_image, avatar_url, image_path')
+            .select('artist_id, auth_id, first_name, last_name, bio, profile_image, avatar_url, image_path')
             .eq('artist_id', data.artist_id)
             .maybeSingle();
 
@@ -162,40 +164,64 @@ export default function WorkshopDetailPage({ params }: { params: Promise<{ id: s
             'Member';
           setCurrentUserName(metaName);
 
-          let { data: customer } = await supabase
-            .from('customer')
-            .select('customer_id, first_name, last_name')
+          const { data: artistAccount } = await supabase
+            .from('artist')
+            .select('artist_id, auth_id, first_name, last_name')
             .eq('auth_id', user.id)
             .maybeSingle();
 
-          if (!customer && user.email) {
-            const { data: byEmail } = await supabase
+          const workshopArtistId = artistObj?.artist_id ?? data.artist_id;
+          const isWorkshopOwner =
+            Boolean(artistAccount) &&
+            ((workshopArtistId != null && Number(artistAccount?.artist_id) === Number(workshopArtistId)) ||
+              (artistObj?.auth_id && artistObj.auth_id === user.id));
+
+          if (artistAccount) {
+            setIsArtistAccount(true);
+            setCanReplyToQuestions(Boolean(isWorkshopOwner));
+            setCurrentUserRole(isWorkshopOwner ? 'Instructor' : 'Artist');
+            const artistFullName = `${artistAccount.first_name || ''} ${artistAccount.last_name || ''}`.trim();
+            if (artistFullName) setCurrentUserName(artistFullName);
+          } else {
+            setIsArtistAccount(false);
+            setCanReplyToQuestions(false);
+            setCurrentUserRole('Customer');
+
+            let { data: customer } = await supabase
               .from('customer')
               .select('customer_id, first_name, last_name')
-              .eq('email', user.email)
-              .limit(1);
-            if (byEmail && byEmail.length > 0) customer = byEmail[0];
-          }
-
-          if (!customer) {
-            setIsArtistAccount(true);
-            setCurrentUserRole('Instructor');
-          } else {
-            setCurrentUserRole('Customer');
-            const fullCustomerName = `${customer.first_name || ''} ${customer.last_name || ''}`.trim();
-            if (fullCustomerName) setCurrentUserName(fullCustomerName);
-
-            const { data: enrollment } = await supabase
-              .from('customer_workshop')
-              .select('status')
-              .eq('customer_id', customer.customer_id)
-              .eq('workshop_id', data.workshop_id)
+              .eq('auth_id', user.id)
               .maybeSingle();
 
-            if (enrollment && enrollment.status !== 'Cancelled') {
-              setIsAlreadyRegistered(true);
+            if (!customer && user.email) {
+              const { data: byEmail } = await supabase
+                .from('customer')
+                .select('customer_id, first_name, last_name')
+                .eq('email', user.email)
+                .limit(1);
+              if (byEmail && byEmail.length > 0) customer = byEmail[0];
+            }
+
+            if (customer) {
+              const fullCustomerName = `${customer.first_name || ''} ${customer.last_name || ''}`.trim();
+              if (fullCustomerName) setCurrentUserName(fullCustomerName);
+
+              const { data: enrollment } = await supabase
+                .from('customer_workshop')
+                .select('status')
+                .eq('customer_id', customer.customer_id)
+                .eq('workshop_id', data.workshop_id)
+                .maybeSingle();
+
+              if (enrollment && enrollment.status !== 'Cancelled') {
+                setIsAlreadyRegistered(true);
+              }
             }
           }
+        } else if (active) {
+          setIsArtistAccount(false);
+          setCanReplyToQuestions(false);
+          setCurrentUserRole('Visitor');
         }
 
         let loadedQuestions: WorkshopQuestion[] = [];
@@ -320,13 +346,18 @@ export default function WorkshopDetailPage({ params }: { params: Promise<{ id: s
   };
 
   const handleAddReply = async (questionId: string) => {
+    if (!canReplyToQuestions) {
+      setDialogueError('Only the instructor for this workshop can reply to questions.');
+      return;
+    }
+
     const draft = (replyDrafts[questionId] || '').trim();
     if (!draft) return;
 
     const newReply: WorkshopReply = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       author_name: currentUserName,
-      author_role: currentUserRole,
+      author_role: 'Instructor',
       text: draft,
       created_at: new Date().toISOString(),
     };
@@ -537,13 +568,19 @@ export default function WorkshopDetailPage({ params }: { params: Promise<{ id: s
                             </p>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setOpenReplyId(isReplying ? null : item.id)}
-                          className="text-xs font-semibold text-purple-600 hover:underline cursor-pointer"
-                        >
-                          {isReplying ? 'Cancel' : 'Reply'}
-                        </button>
+                        {canReplyToQuestions ? (
+                          <button
+                            type="button"
+                            onClick={() => setOpenReplyId(isReplying ? null : item.id)}
+                            className="text-xs font-semibold text-purple-600 hover:underline cursor-pointer"
+                          >
+                            {isReplying ? 'Cancel' : 'Reply'}
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-medium text-gray-400">
+                            Instructor replies only
+                          </span>
+                        )}
                       </div>
 
                       <p className="text-sm text-gray-700 leading-relaxed">{item.question}</p>
@@ -570,7 +607,7 @@ export default function WorkshopDetailPage({ params }: { params: Promise<{ id: s
                         </div>
                       )}
 
-                      {isReplying && (
+                      {canReplyToQuestions && isReplying && (
                         <div className="flex gap-2 pt-2">
                           <input
                             type="text"
@@ -578,7 +615,7 @@ export default function WorkshopDetailPage({ params }: { params: Promise<{ id: s
                             onChange={(e) =>
                               setReplyDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
                             }
-                            placeholder="Write a reply..."
+                            placeholder="Write a reply as instructor..."
                             className="flex-1 text-xs px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 outline-none"
                           />
                           <button

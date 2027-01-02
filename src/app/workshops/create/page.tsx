@@ -93,22 +93,22 @@ export default function CreateWorkshopPage() {
 
     try {
       let imageUrl =
-        'https://vknetjgebapvlncovblp.supabase.co/storage/v1/object/public/artworks/digital%20scripting.jpg';
+        'https://vknetjgebapvlncovblp.supabase.co/storage/v1/object/public/workshops/digital%20scripting.jpg';
 
       // 1. Upload Cover Image to Supabase Storage (If selected)
       if (imageFile) {
         const fileExt = imageFile.name.split('.').pop() || 'jpg';
         const fileName = `${Date.now()}.${fileExt}`;
-        const filePath = `workshops/${fileName}`;
+        const filePath = fileName;
 
         const { error: uploadError } = await supabase.storage
-          .from('artvault-assets')
+          .from('workshops')
           .upload(filePath, imageFile);
 
         if (uploadError) throw uploadError;
 
         const { data } = supabase.storage
-          .from('artvault-assets')
+          .from('workshops')
           .getPublicUrl(filePath);
         imageUrl = data.publicUrl;
       }
