@@ -36,7 +36,9 @@ export default function WorkshopsPage() {
     async function getWorkshops() {
       const { data, error } = await supabase
         .from('workshop')
-        .select('*, artist(*)');
+        .select('*, artist(*)')
+        .ilike('status', 'AVAILABLE') 
+        .order('date', { ascending: true });
 
       if (error) {
         setError(error.message);
